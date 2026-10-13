@@ -1473,6 +1473,9 @@ function CardsView({ cards, openCardPage, addToCart, copyCardLink, site, t }) {
   const [inventoryStatus, setInventoryStatus] = useState('all')
   const [inventoryCollection, setInventoryCollection] = useState('all')
   const [inventorySort, setInventorySort] = useState('newest')
+  const [inventoryLanguage, setInventoryLanguage] = useState('')
+  const [inventoryCondition, setInventoryCondition] = useState('')
+  const [inventoryBudget, setInventoryBudget] = useState('')
   const isFr = site.language === 'fr'
 
   const visibleCards = useMemo(() => {
@@ -1484,6 +1487,9 @@ function CardsView({ cards, openCardPage, addToCart, copyCardLink, site, t }) {
       const matchesStatus = inventoryStatus === 'all' || getCardStatus(card) === inventoryStatus
       const matchesCollection = inventoryCollection === 'all' || Boolean(signals[inventoryCollection])
       return matchesQuery && matchesStatus && matchesCollection
+        && (!inventoryLanguage || card.language === inventoryLanguage)
+        && (!inventoryCondition || card.condition === inventoryCondition)
+        && (inventoryBudget === '' || Number(card.price) <= Number(inventoryBudget))
     })
 
     return [...filtered].sort((a, b) => {
@@ -1492,13 +1498,16 @@ function CardsView({ cards, openCardPage, addToCart, copyCardLink, site, t }) {
       if (inventorySort === 'name') return `${a.name}`.localeCompare(`${b.name}`, site.language)
       return new Date(b.addedAt || 0) - new Date(a.addedAt || 0)
     })
-  }, [cards, inventoryCollection, inventoryQuery, inventorySort, inventoryStatus, site.language])
+  }, [cards, inventoryCollection, inventoryQuery, inventorySort, inventoryStatus, inventoryLanguage, inventoryCondition, inventoryBudget, site.language])
 
   const resetInventoryFilters = () => {
     setInventoryQuery('')
     setInventoryStatus('all')
     setInventoryCollection('all')
     setInventorySort('newest')
+    setInventoryLanguage('')
+    setInventoryCondition('')
+    setInventoryBudget('')
   }
 
   return (
@@ -1546,9 +1555,14 @@ function CardsView({ cards, openCardPage, addToCart, copyCardLink, site, t }) {
           </select>
         </label>
       </section>
-      <div className="inventory-summary">
+      <div className="inventory-extra-filters">
+        <label>{t.language}<select value={inventoryLanguage} onChange={(e) => setInventoryLanguage(e.target.value)}><option value="">{isFr ? 'Toutes les langues' : 'All languages'}</option>{[...new Set(cards.map(c => c.language).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>{t.condition}<select value={inventoryCondition} onChange={(e) => setInventoryCondition(e.target.value)}><option value="">{isFr ? 'Tous les états' : 'All conditions'}</option>{[...new Set(cards.map(c => c.condition).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>{isFr ? 'Budget maximum (€)' : 'Maximum budget (€)'}<input type="number" min="0" step="1" placeholder={isFr ? 'Sans limite' : 'No limit'} value={inventoryBudget} onChange={(e) => setInventoryBudget(e.target.value)} /></label>
+      </div>
+      <div className="inventory-summary" role="status" aria-live="polite">
         <span>{visibleCards.length} {isFr ? 'carte(s)' : 'card(s)'}</span>
-        {(inventoryQuery || inventoryStatus !== 'all' || inventoryCollection !== 'all' || inventorySort !== 'newest') && (
+        {(inventoryLanguage || inventoryCondition || inventoryBudget !== '' || inventoryQuery || inventoryStatus !== 'all' || inventoryCollection !== 'all' || inventorySort !== 'newest') && (
           <button type="button" onClick={resetInventoryFilters}>{isFr ? 'Réinitialiser' : 'Reset'}</button>
         )}
       </div>
@@ -1693,6 +1707,7 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
             </button>
             <FavoriteButton cardId={card.id} />
           </div>
+          <div className="detail-purchase-notes"><span>{card.condition} · {card.language} · {images.length} photo(s)</span><p>Aucun paiement immédiat. Frais d’envoi et moyen de paiement confirmés avec le vendeur.</p><a href={`mailto:${site.contactEmail}?subject=${encodeURIComponent(`Question sur ${card.name}`)}`}>Poser une question sur cette carte</a></div>
           {!reservable && (
             <form className="stock-alert-form" onSubmit={submitAlert}>
               <label>
@@ -1759,8 +1774,8 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
         </article>
         <article>
           <h2>Descriptif</h2>
-          <p>{card.description || 'Description détaillée à compléter depuis le panel admin.'}</p>
-          <p>{card.flaws || 'Aucun défaut majeur signalé.'}</p>
+          <p>{card.description || 'Contacte le vendeur pour obtenir des précisions sur cette carte.'}</p>
+          <div className="condition-notice"><strong>État : {card.condition || 'À préciser'}</strong><p>{card.flaws || 'Défauts non précisés. Consulte les photos et demande des précisions avant de réserver.'}</p></div>
           <p>{site.copy[site.language].paymentNote}</p>
         </article>
       </section>
@@ -1883,7 +1898,31 @@ function CollectionPage({ title, intro, cards, openCardPage, addToCart, copyCard
 function CardPhotoGallery({ card, images }) {
   const [activeIndex, setActiveIndex] = useState(0)
   const [zoomOpen, setZoomOpen] = useState(false)
-  const activeImage = images[activeIndex]
+  const activeImage = images[activeIndex] || images[0]
+  const galleryRef = useRef(null)
+  const touchStart = useRef(null)
+  useEffect(() => {
+    if (!zoomOpen) return
+    const previousFocus = document.activeElement
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    galleryRef.current?.querySelector('.zoom-close')?.focus()
+    const keydown = (event) => {
+      if (event.key === 'Escape') setZoomOpen(false)
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault()
+        setActiveIndex(current => (current + (event.key === 'ArrowRight' ? 1 : -1) + images.length) % images.length)
+      }
+      if (event.key === 'Tab') {
+        const buttons = [...galleryRef.current.querySelectorAll('.zoom-modal button')]
+        const first = buttons[0], last = buttons[buttons.length - 1]
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      }
+    }
+    document.addEventListener('keydown', keydown)
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keydown); previousFocus?.focus() }
+  }, [zoomOpen, images.length])
 
   if (images.length === 0) {
     return <CardArt card={card} large />
@@ -1898,15 +1937,16 @@ function CardPhotoGallery({ card, images }) {
   }
 
   return (
-    <section className="photo-gallery" aria-label="Photos de la carte">
+    <section ref={galleryRef} className="photo-gallery" aria-label="Photos de la carte">
       <button className="photo-main" type="button" onClick={() => setZoomOpen(true)}>
         <img src={activeImage} alt={`${card.name} - photo ${activeIndex + 1}`} />
-        <span>Zoomer</span>
+        <span>Zoomer · {activeIndex + 1} / {images.length}</span>
       </button>
       {images.length > 1 && (
         <div className="photo-thumbs" aria-label="Choisir une photo">
           {images.map((image, index) => (
             <button
+              aria-pressed={index === activeIndex}
               className={index === activeIndex ? 'active' : ''}
               key={image}
               type="button"
@@ -1926,7 +1966,7 @@ function CardPhotoGallery({ card, images }) {
               <ArrowLeft size={22} />
             </button>
           )}
-          <img src={activeImage} alt={`${card.name} zoom ${activeIndex + 1}`} />
+          <img src={activeImage} alt={`${card.name} zoom ${activeIndex + 1}`} onTouchStart={e => { touchStart.current = e.touches[0].clientX }} onTouchEnd={e => { if (touchStart.current !== null) { const delta = e.changedTouches[0].clientX - touchStart.current; if (Math.abs(delta) > 50) move(delta < 0 ? 1 : -1); touchStart.current = null } }} />
           {images.length > 1 && (
             <button className="zoom-nav next" type="button" onClick={() => move(1)} aria-label="Photo suivante">
               <ArrowRight size={22} />
@@ -1961,6 +2001,7 @@ function TrustSection({ site }) {
         <h2>{isFr ? 'Réserver en confiance' : 'Reserve with confidence'}</h2>
         <span>{site.copy[site.language].paymentMode}</span>
       </div>
+      {(site.copy[site.language].sellerPresentation || site.copy[site.language].deliveryDetails || site.copy[site.language].paymentDetails) && <div className="seller-details">{[["Le vendeur", site.copy[site.language].sellerPresentation], ["Livraison", site.copy[site.language].deliveryDetails], ["Paiement", site.copy[site.language].paymentDetails]].filter(([, text]) => text).map(([title, text]) => <article key={title}><h3>{title}</h3><p>{text}</p></article>)}</div>}
       <div className="trust-grid">
         {items.map(([title, text]) => (
           <article key={title}>
@@ -3164,7 +3205,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
         <span>Modifie toutes les informations visibles sur les cartes.</span>
       </div>
       <div className="admin-save-bar">
-        <span>{saveMessage || (hasUnsavedChanges ? 'Modifications non sauvegardées' : 'Tous les produits sont sauvegardés')}</span>
+        <span role="status" aria-live="polite">{saveMessage || (hasUnsavedChanges ? 'Modifications non sauvegardées' : 'Tous les produits sont sauvegardés')}</span>
         <div>
           <button type="button" onClick={cancelProductChanges} disabled={!hasUnsavedChanges || isSaving || uploadCount > 0}>
             Annuler
@@ -3175,6 +3216,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
           </button>
         </div>
       </div>
+      <div className="catalog-health" role="status">{draftCards.length} cartes · {draftCards.filter(c => !getCardImages(c).length).length} sans photo · {draftCards.filter(c => !c.description?.trim()).length} descriptions à compléter · {draftCards.filter(c => !c.flaws?.trim()).length} états détaillés à préciser</div>
       <div className="catalog-admin-tools">
         <label className="file-button">
           <Upload size={16} />
@@ -3632,6 +3674,7 @@ function SettingsEditor({ site, setSite }) {
         <Field label="E-mail de contact">
           <TextInput value={site.contactEmail} onChange={(value) => updateSite('contactEmail', value)} />
         </Field>
+        {[['sellerPresentation', 'Présentation du vendeur'], ['deliveryDetails', 'Livraison : destinations, frais et délais'], ['paymentDetails', 'Moyens de paiement acceptés']].map(([field, label]) => <Field key={field} label={label}><textarea rows={3} value={site.copy[site.language][field] || ''} placeholder="Renseigne uniquement tes conditions réelles" onChange={e => setSite({ ...site, copy: { ...site.copy, [site.language]: { ...site.copy[site.language], [field]: e.target.value } } })} /></Field>)}
         <Field label="Alerte stock bas">
           <TextInput type="number" min="0" value={site.lowStockLimit} onChange={(value) => updateSite('lowStockLimit', value)} />
         </Field>
