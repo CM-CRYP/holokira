@@ -36,15 +36,20 @@ function productInfo(card) {
   const accessory = /bloc-notes|porte-clés/i.test(name)
   const language = /^(non précisée?|unknown|n\/a)$/i.test(card.language) ? '' : card.language
   const serial = (card.description || '').match(/\b[0-9]{2,3}\/[0-9A-Za-z-]{1,8}\b/)?.[0]
+  const words = text => normalized(text).split(/[^a-z0-9]+/).filter(Boolean)
+  const alreadyNamed = (text, value) => {
+    const existing = new Set(words(text))
+    return words(value).every(word => existing.has(word))
+  }
   const parts = [name]
   for (const value of [serial, category, set, language]) {
-    if (value && !normalized(parts.join(' ')).includes(normalized(value)) && parts.join(' · ').length + value.length <= 59) parts.push(value)
+    if (value && !alreadyNamed(parts.join(' '), value) && parts.join(' · ').length + value.length <= 56) parts.push(value)
   }
   const title = parts.join(' · ') + ' | HoloKira'
   const count = cardImages(card).length
   const price = new Intl.NumberFormat('fr-FR', {style:'currency',currency:'EUR'}).format(Number(card.price))
   const availability = Number(card.stock) > 0 && card.status === 'available' ? 'Disponible' : 'Indisponible'
-  const description = compact([name, set && !normalized(name).includes(normalized(set)) && set, language,
+  const description = compact([name, set && !alreadyNamed(name, set) && set, language && !alreadyNamed(name,language) && language,
     card.condition, price, count && (count === 1 ? '1 photo' : count + ' photos'), availability].filter(Boolean).join(' · '), 160)
   return { title, description, category: (accessory ? 'Accessoires ' : /booster/i.test(name) ? 'Boosters ' : 'Cartes ') + category }
 }
