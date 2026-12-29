@@ -1,10 +1,10 @@
 import { publicRoutes, pageMeta, productData, cardPath, collectionCards, isCollection, sitemapXml, initialContent, escapeHtml } from './src/seo.js'
 
 export function createWorker(config) {
-const columns = 'id,name,card_set,language,grade,condition,rarity,price,stock,status,image_urls,image_url,description,flaws,is_japanese,is_vintage,is_promo,is_graded,featured,tags,badge,created_at,updated_at'
+const columns = 'id,name,card_set,language,grade,condition,rarity,price,stock,status,thumbnail_urls,image_urls,image_url,description,flaws,is_japanese,is_vintage,is_promo,is_graded,featured,tags,badge,created_at,updated_at'
 async function publicCatalog(ctx) {
   if (!config.supabaseUrl || !config.key) throw new Error('Missing public configuration')
-  const cacheKey = new Request(`${config.origin}/__catalog-seo-v1`)
+  const cacheKey = new Request(`${config.origin}/__catalog-seo-v2`)
   const cached = await caches.default.match(cacheKey)
   if (cached) return cached.json()
   const cards = []
