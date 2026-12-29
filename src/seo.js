@@ -53,11 +53,15 @@ export function pageMeta(view, card, origin) {
 }
 const normalized = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 export function collectionCards(view, cards) {
+  if (view === 'highlights') {
+    return cards.filter(card => card.featured && Number(card.stock) > 0 &&
+      (card.status ? card.status === 'available' : !card.sold && !card.reserved))
+  }
   return cards.filter(card => {
     const name = normalized(card.name)
     const text = normalized([card.name,card.card_set,card.set,card.description,card.rarity,card.tags,card.badge].join(' '))
     const japanese = card.is_japanese || card.isJapanese || /jp|japonais|japanese/i.test(card.language)
-    const vintage = card.is_vintage || card.isVintage || /base set|fossil|jungle|neo|premium file|expansion sheet|vending|old back|carddass|topsun|southern islands|gym|rocket|e-series|ex era|delta|archive|vault|promo|old|vintage|ancienne/.test(text)
+    const vintage = card.is_vintage || card.isVintage || /base set|fossil|jungle|neo|premium file|expansion sheet|vending|old back|carddass|topsun|southern islands|gym|rocket|e-series|ex era|delta|archive|vault|vintage|ancienne/.test(text)
     if (view === 'japanese') return japanese
     if (view === 'graded') return card.is_graded || card.isGraded || (card.grade && card.grade.toLowerCase() !== 'raw')
     if (view === 'seoVintage' || view === 'vintageJapanese') return japanese && vintage
@@ -67,7 +71,6 @@ export function collectionCards(view, cards) {
     if (view === 'seoPikachu') return name.includes('pikachu')
     if (view === 'seoMew') return name.split(/\s+/).includes('mew')
     if (view === 'seoStarters') return /bulbizarre|herbizarre|florizarre|salameche|reptincel|dracaufeu|carapuce|carabaffe|tortank|bulbasaur|ivysaur|venusaur|charmander|charmeleon|charizard|squirtle|wartortle|blastoise/.test(name)
-    if (view === 'highlights') return card.featured || Number(card.stock) <= 3
     return true
   }).slice(0, view === 'arrivals' ? 24 : undefined)
 }

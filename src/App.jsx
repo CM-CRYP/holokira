@@ -431,9 +431,9 @@ function getCollectionSignals(card) {
   return {
     japanese: Boolean(card.isJapanese || /jp|japonais|japanese/i.test(`${card.language || ''}`)),
     graded: Boolean(card.isGraded || (grade && grade !== 'raw')),
-    vintage: Boolean(card.isVintage || /base set|fossil|jungle|neo|premium file|expansion sheet|vending|old back|carddass|topsun|southern islands|gym|rocket|e-series|ex era|delta species|delta|archive|vault|promo|old|vintage|ancienne/i.test(haystack)),
+    vintage: Boolean(card.isVintage || /base set|fossil|jungle|neo|premium file|expansion sheet|vending|old back|carddass|topsun|southern islands|gym|rocket|e-series|ex era|delta species|delta|archive|vault|vintage|ancienne/i.test(haystack)),
     promo: Boolean(card.isPromo || /promo|quick starter|coro|s-p|illustration grand prix/i.test(haystack)),
-    favorite: Boolean(card.featured || card.badge),
+    favorite: Boolean(card.featured && isReservable(card)),
   }
 }
 
@@ -918,6 +918,17 @@ function AppLink({ href, onClick, type: _type, className = '', children, ...prop
 
 function Header({ view, setView, cartCount, site, setLanguage, toggleColorMode }) {
   const t = labels[site.language]
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef(null)
+  function showCart() {
+    setMenuOpen(false)
+    setView('shop')
+    requestAnimationFrame(() => {
+      const cart = document.getElementById('shop-cart')
+      cart?.focus({ preventScroll: true })
+      cart?.scrollIntoView({ block: 'start' })
+    })
+  }
   const nav = [
     ['home', t.home],
     ['shop', t.shop],
@@ -931,19 +942,27 @@ function Header({ view, setView, cartCount, site, setLanguage, toggleColorMode }
   ]
 
   return (
-    <header className="topbar">
-      <AppLink href={getViewPath('home')} className="brand" type="button" onClick={() => setView('home')}>
+    <header className="topbar" onKeyDown={event => {
+      if (event.key === 'Escape' && menuOpen) {
+        setMenuOpen(false)
+        menuButton.current?.focus()
+      }
+    }}>
+      <AppLink href={getViewPath('home')} className="brand" type="button" onClick={() => { setMenuOpen(false); setView('home') }}>
         <span className="brand-mark">{site.brandMark}</span>
         <span>{site.brandName}</span>
       </AppLink>
-      <nav className="nav-tabs" aria-label={site.language === 'fr' ? 'Navigation principale' : 'Main navigation'}>
+      <button ref={menuButton} type="button" className="hk-menu" aria-expanded={menuOpen} aria-controls="hk-nav" onClick={() => setMenuOpen(!menuOpen)}>
+        {menuOpen ? (site.language === 'fr' ? 'Fermer' : 'Close') : 'Menu'}
+      </button>
+      <nav id="hk-nav" data-open={menuOpen} className="nav-tabs"  aria-label={site.language === 'fr' ? 'Navigation principale' : 'Main navigation'}>
         {nav.map(([id, label]) => (
           <AppLink href={getViewPath(id)}
             className={view === id ? 'active' : ''}
             aria-current={view === id ? 'page' : undefined}
             key={id}
             type="button"
-            onClick={() => setView(id)}
+            onClick={() => { setMenuOpen(false); setView(id) }}
           >
             {label}
           </AppLink>
@@ -957,11 +976,11 @@ function Header({ view, setView, cartCount, site, setLanguage, toggleColorMode }
             <option value="en">EN</option>
           </select>
         </label>
-        <button className="theme-toggle" type="button" onClick={toggleColorMode}>
+        <button className="theme-toggle" aria-label={site.colorMode === 'light' ? t.darkMode : t.lightMode} type="button"  onClick={toggleColorMode}>
           {site.colorMode === 'light' ? <Moon size={17} /> : <Sun size={17} />}
           <span>{site.colorMode === 'light' ? t.darkMode : t.lightMode}</span>
         </button>
-        <AppLink href={getViewPath('shop')} className="cart-pill" aria-label={`${t.cart} (${cartCount})`} type="button" onClick={() => setView('shop')}>
+        <AppLink href={getViewPath('shop')} className="cart-pill" aria-label={`${t.cart} (${cartCount})`} type="button" onClick={showCart}>
           <ShoppingBag size={18} />
           <span>{cartCount}</span>
         </AppLink>
@@ -972,8 +991,9 @@ function Header({ view, setView, cartCount, site, setLanguage, toggleColorMode }
 
 function HomeView({ cards, openCardPage, setView, site, t }) {
   const copy = site.copy[site.language]
-  const featuredCards = cards.filter((card) => card.featured).slice(0, 3)
-  const previewCards = featuredCards.length ? featuredCards : cards.slice(0, 3)
+  const featuredCards = collectionCards('highlights', cards).slice(0, 3)
+  const showcase = [...featuredCards, ...cards.filter(card => isReservable(card) && !featuredCards.includes(card))]
+  const previewCards = showcase.slice(0, 3)
   const inventory = getInventorySeo(cards)
   const vintageCards = cards.filter((card) => getCollectionSignals(card).vintage).slice(0, 4)
 
@@ -995,7 +1015,7 @@ function HomeView({ cards, openCardPage, setView, site, t }) {
             </AppLink>
           </div>
         </div>
-        <HoloCardShowcase cards={cards} openCardPage={openCardPage} site={site} />
+        <HoloCardShowcase cards={showcase} openCardPage={openCardPage} site={site} />
       </section>
       <section className="home-focus">
         <div>
@@ -1059,7 +1079,7 @@ function ProductCard({ card, selected, onSelect, onAdd, onShare, t }) {
           <strong>{formatMoney(card.price)}</strong>
         </div>
         <div className="product-meta">
-          <span>{card.rarity}</span>
+          {card.rarity && <span>{card.rarity}</span>}
           <span>{card.condition}</span>
           <span className={unavailable ? 'reserved-badge' : ''}>
             {unavailable ? getCardStatusLabel(card, t) : `${t.stock} ${card.stock}`}
@@ -1068,7 +1088,7 @@ function ProductCard({ card, selected, onSelect, onAdd, onShare, t }) {
             <span>{t.reservedUntil} {formatDateTime(card.reservedUntil)}</span>
           )}
           {card.negotiable && <span>Prix négociable</span>}
-          {card.tags && <span>{card.tags}</span>}
+          {getCardImages(card).length > 1 && <span>{getCardImages(card).length} photos</span>}
         </div>
       </AppLink>
       <div className="product-actions">
@@ -1096,6 +1116,7 @@ function ProductCard({ card, selected, onSelect, onAdd, onShare, t }) {
 }
 
 function Filters({
+  setFilter, setSetFilter, resultCount,
   query,
   setQuery,
   type,
@@ -1122,11 +1143,30 @@ function Filters({
   site,
   t,
 }) {
-  const types = [t.all, ...new Set(cards.map((card) => card.type))]
-  const rarities = [t.allFeminine, ...new Set(cards.map((card) => card.rarity))]
+  const types = [t.all, ...new Set(cards.map((card) => card.type).filter(Boolean))]
+  const rarities = [t.allFeminine, ...new Set(cards.map((card) => card.rarity).filter(Boolean))]
   const languages = [t.all, ...new Set(cards.map((card) => card.language).filter(Boolean))]
   const grades = [t.all, ...new Set(cards.map((card) => card.grade).filter(Boolean))]
   const isFr = site.language === 'fr'
+  const [expanded, setExpanded] = useState(false)
+  const sets = [...new Set(cards.map(card => card.set).filter(Boolean))].sort((a,b) => a.localeCompare(b, site.language))
+  const all = value => [labels.fr.all, labels.en.all, labels.fr.allFeminine, labels.en.allFeminine].includes(value)
+  const count = [type, rarity, language, grade, status].filter(value => !all(value)).length +
+    [setFilter, minPrice, maxPrice, stockOnly].filter(Boolean).length
+  function reset() {
+    setQuery('')
+    setSetFilter('')
+    setType(t.all)
+    setRarity(t.allFeminine)
+    setLanguageFilter(t.all)
+    setGradeFilter(t.all)
+    setStatus(t.all)
+    setSort('featured')
+    setCollectionTag('all')
+    setMinPrice('')
+    setMaxPrice('')
+    setStockOnly(false)
+  }
   const collectionOptions = [
     ['all', t.all],
     ['japanese', isFr ? 'Japonais' : 'Japanese'],
@@ -1150,7 +1190,8 @@ function Filters({
   ]
 
   return (
-    <section className="filters" aria-label={isFr ? 'Filtres du catalogue' : 'Catalog filters'}>
+    <section className="hk-tools" aria-label={isFr ? 'Filtres du catalogue' : 'Catalog filters'}>
+      <div className="hk-search">
       <label className="searchbox">
         <Search size={18} />
         <input
@@ -1160,13 +1201,36 @@ function Filters({
         />
       </label>
       <label>
+        <BarChart3 size={17} />
+        <select aria-label={isFr ? 'Trier par' : 'Sort by'} value={sort} onChange={(event) => setSort(event.target.value)}>
+          {sorts.map(([value, label]) => (
+            <option value={value} key={value}>{label}</option>
+          ))}
+        </select>
+      </label>
+      <button type="button" aria-expanded={expanded} aria-controls="hk-advanced" onClick={() => setExpanded(!expanded)}>
+        <SlidersHorizontal size={17} /> {isFr ? 'Filtres' : 'Filters'}{count > 0 && ' (' + count + ')'}
+      </button>
+      </div>
+      <div className="hk-chips">
+        {collectionOptions.map(([key, text]) => <button type="button" key={key} aria-pressed={collectionTag === key}
+          onClick={() => setCollectionTag(collectionTag === key ? 'all' : key)}>{text}</button>)}
+      </div>
+      <div id="hk-advanced" hidden={!expanded}>
+      <div className="filters">
+        <label><select aria-label={isFr ? 'Série' : 'Set'} value={setFilter} onChange={event => setSetFilter(event.target.value)}>
+          <option value="">{isFr ? 'Toutes les séries' : 'All sets'}</option>
+          {sets.map(set => <option key={set}>{set}</option>)}
+        </select></label>
+        {types.length > 1 && (<label>
         <SlidersHorizontal size={17} />
         <select aria-label={isFr ? 'Type' : 'Type'} value={type} onChange={(event) => setType(event.target.value)}>
           {types.map((option) => (
             <option key={option}>{option}</option>
           ))}
         </select>
-      </label>
+      </label>)}
+
       <label>
         <Sparkles size={17} />
         <select aria-label={isFr ? 'Rareté' : 'Rarity'} value={rarity} onChange={(event) => setRarity(event.target.value)}>
@@ -1183,14 +1247,7 @@ function Filters({
           ))}
         </select>
       </label>
-      <label>
-        <BarChart3 size={17} />
-        <select aria-label={isFr ? 'Trier par' : 'Sort by'} value={sort} onChange={(event) => setSort(event.target.value)}>
-          {sorts.map(([value, label]) => (
-            <option value={value} key={value}>{label}</option>
-          ))}
-        </select>
-      </label>
+
       <label>
         <Globe2 size={17} />
         <select aria-label={isFr ? 'Langue des cartes' : 'Card language'} value={language} onChange={(event) => setLanguageFilter(event.target.value)}>
@@ -1207,14 +1264,7 @@ function Filters({
           ))}
         </select>
       </label>
-      <label>
-        <Sparkles size={17} />
-        <select aria-label={isFr ? 'Collection' : 'Collection'} value={collectionTag} onChange={(event) => setCollectionTag(event.target.value)}>
-          {collectionOptions.map(([value, label]) => (
-            <option value={value} key={value}>{label}</option>
-          ))}
-        </select>
-      </label>
+
       <label>
         <CircleDollarSign size={17} />
         <input
@@ -1245,6 +1295,12 @@ function Filters({
         />
         <span>{isFr ? 'Stock disponible' : 'In stock'}</span>
       </label>
+      </div>
+      </div>
+      <div className="hk-summary">
+        <strong role="status">{resultCount} {isFr ? (resultCount === 1 ? 'article' : 'articles') : (resultCount === 1 ? 'item' : 'items')}</strong>
+        {(query || count > 0 || collectionTag !== 'all' || sort !== 'featured') && <button type="button" onClick={reset}>{isFr ? 'Tout effacer' : 'Reset all'}</button>}
+      </div>
     </section>
   )
 }
@@ -1316,7 +1372,7 @@ function CartPanel({
   const subtotal = lines.reduce((sum, item) => sum + item.card.price * item.qty, 0)
 
   return (
-    <aside className="cart-panel">
+    <aside id="shop-cart" tabIndex={-1} className="cart-panel">
       <div className="panel-title">
         <h2>{t.cart}</h2>
         <span>{lines.length} ligne(s)</span>
@@ -1431,7 +1487,7 @@ function ShopView(props) {
             </button>
           </div>
         </div>
-        <Filters {...props.filters} cards={props.cards} site={props.site} t={props.t} />
+        <Filters resultCount={props.filteredCards.length} {...props.filters} cards={props.cards} site={props.site} t={props.t} />
         <div className="product-grid">
           {props.filteredCards.length === 0 && <p className="empty-state">{props.cards.length === 0 ? (props.site.language === 'fr' ? 'Le catalogue se prépare. Les cartes seront ajoutées prochainement.' : 'The catalog is coming soon. Cards will be added shortly.') : (props.site.language === 'fr' ? 'Aucune carte ne correspond à ces filtres.' : 'No cards match these filters.')}</p>}
           {props.filteredCards.map((card) => (
@@ -1878,6 +1934,7 @@ function CollectionPage({ title, intro, cards, openCardPage, addToCart, copyCard
         <p>{intro}</p>
       </div>
       <div className="product-grid collection-grid">
+        {cards.length === 0 && <p className="empty-state">{site.language === "fr" ? "Aucune carte disponible dans cette sélection." : "No cards available in this selection."}</p>}
         {cards.map((card) => (
           <ProductCard
             key={card.id}
@@ -4038,6 +4095,7 @@ function App() {
   const [type, setType] = useState(labels[site.language].all)
   const [rarity, setRarity] = useState(labels[site.language].allFeminine)
   const [statusFilter, setStatusFilter] = useState(labels[site.language].all)
+  const [setFilter, setSetFilter] = useState('')
   const [sortOrder, setSortOrder] = useState('featured')
   const [languageFilter, setLanguageFilter] = useState(labels[site.language].all)
   const [gradeFilter, setGradeFilter] = useState(labels[site.language].all)
@@ -4255,12 +4313,14 @@ function App() {
   }
 
   const filteredCards = useMemo(() => {
-    const normalized = normalizeSearchText(query)
+    const terms = normalizeSearchText(query).split(' ').filter(Boolean)
     const min = minPrice === '' ? null : Number(minPrice)
     const max = maxPrice === '' ? null : Number(maxPrice)
     const filtered = cards.filter((card) => {
       const signals = getCollectionSignals(card)
-      const matchQuery = getCardSearchText(card).includes(normalized)
+      if (setFilter && card.set !== setFilter) return false
+      const text = getCardSearchText(card)
+      const matchQuery = terms.every(term => text.includes(term))
       const matchType = [labels.fr.all, labels.en.all].includes(type) || card.type === type
       const matchRarity =
         [labels.fr.allFeminine, labels.en.allFeminine].includes(rarity) || card.rarity === rarity
@@ -4304,6 +4364,7 @@ function App() {
     query,
     rarity,
     sortOrder,
+    setFilter,
     statusFilter,
     stockOnly,
     type,
@@ -4314,8 +4375,8 @@ function App() {
     [cards],
   )
   const highlightCards = useMemo(
-    () => cards.filter((card) => card.featured || Number(card.stock) <= Number(site.lowStockLimit) + 1),
-    [cards, site.lowStockLimit],
+    () => collectionCards('highlights', cards),
+    [cards],
   )
   const vintageJapaneseCards = useMemo(
     () => cards.filter((card) => {
@@ -4668,6 +4729,7 @@ function App() {
           setCheckoutDraft={setCheckoutDraft}
           setView={navigate}
           filters={{
+            setFilter, setSetFilter,
             query,
             setQuery,
             type,
@@ -4764,8 +4826,8 @@ function App() {
       {view === 'highlights' && (
         <CollectionPage
           title={site.copy[site.language].highlightsTitle}
-          intro={site.copy[site.language].highlightsIntro}
-          cards={highlightCards.length ? highlightCards : cards.slice(0, 6)}
+          intro={site.language === 'fr' ? 'Les cartes disponibles sélectionnées par HoloKira.' : 'Available cards handpicked by HoloKira.'}
+          cards={highlightCards}
           openCardPage={openCardPage}
           addToCart={addToCart}
           copyCardLink={copyCardLink}
