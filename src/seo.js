@@ -28,21 +28,41 @@ export function cardPath(card) {
 export function cardImages(card) {
   return [...new Set([...(card.imageUrls || card.image_urls || []), card.imageUrl || card.image_url].filter(url => typeof url === 'string' && /^https:\/\//.test(url)))]
 }
+function productInfo(card) {
+  const name = compact(card.name, 110)
+  const set = compact(card.set || card.card_set, 70)
+  const category = /yu-gi-oh|yugioh/i.test(name + set) ? 'Yu-Gi-Oh!'
+    : /dragon ball/i.test(name + set) ? 'Dragon Ball' : 'Pokémon'
+  const accessory = /bloc-notes|porte-clés/i.test(name)
+  const language = /^(non précisée?|unknown|n\/a)$/i.test(card.language) ? '' : card.language
+  const serial = (card.description || '').match(/\b[0-9]{2,3}\/[0-9A-Za-z-]{1,8}\b/)?.[0]
+  const parts = [name]
+  for (const value of [serial, category, set, language]) {
+    if (value && !normalized(parts.join(' ')).includes(normalized(value)) && parts.join(' · ').length + value.length <= 59) parts.push(value)
+  }
+  const title = parts.join(' · ') + ' | HoloKira'
+  const count = cardImages(card).length
+  const price = new Intl.NumberFormat('fr-FR', {style:'currency',currency:'EUR'}).format(Number(card.price))
+  const availability = Number(card.stock) > 0 && card.status === 'available' ? 'Disponible' : 'Indisponible'
+  const description = compact([name, set && !normalized(name).includes(normalized(set)) && set, language,
+    card.condition, price, count && (count === 1 ? '1 photo' : count + ' photos'), availability].filter(Boolean).join(' · '), 160)
+  return { title, description, category: (accessory ? 'Accessoires ' : /booster/i.test(name) ? 'Boosters ' : 'Cartes ') + category }
+}
 export function productData(card, origin) {
   return {
     '@context': 'https://schema.org', '@type': 'Product', name: card.name,
     description: compact(card.description || `${card.name}, ${card.set || card.card_set}, état ${card.condition}. Réservation sans paiement en ligne.`, 5000),
-    sku: card.id, category: 'Cartes Pokémon', image: cardImages(card),
-    additionalProperty: ['condition','language','grade','rarity'].filter(key => card[key]).map(key => ({'@type':'PropertyValue', name: {condition:'État',language:'Langue',grade:'Grade',rarity:'Rareté'}[key], value:card[key]})),
+    sku: card.id, category: productInfo(card).category, image: cardImages(card),
+    additionalProperty: ['condition','language','grade','rarity'].filter(key => card[key] && !/^(non précisée?|raw)$/i.test(card[key])).map(key => ({'@type':'PropertyValue', name: {condition:'État',language:'Langue',grade:'Grade',rarity:'Rareté'}[key], value:card[key]})),
     offers: {'@type':'Offer', url: origin + cardPath(card), priceCurrency:'EUR', price:Number(card.price).toFixed(2),
       availability: Number(card.stock) > 0 && card.status === 'available' ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       seller: {'@type':'Organization',name:'HoloKira',url:origin}},
   }
 }
 export function pageMeta(view, card, origin) {
-  const title = card ? `${compact(card.name, 70)} — ${compact(card.set || card.card_set, 60)} | HoloKira` : `${titles[view] || 'Page introuvable'} | HoloKira`
-  const description = card
-    ? compact(`${card.name}, ${card.set || card.card_set}. ${card.language}, état ${card.condition}${card.grade && card.grade !== 'Raw' ? `, ${card.grade}` : ''}. ${card.description || 'Photos réelles et réservation sans paiement en ligne.'}`)
+  const info = card && productInfo(card)
+  const title = card ? info.title : `${titles[view] || 'Page introuvable'} | HoloKira`
+  const description = card ? info.description
     : compact({home:'Découvrez les cartes Pokémon japonaises, vintage et rares de HoloKira. Photos réelles, état détaillé et réservation sans paiement en ligne depuis la France.',
       japanSourcing:'Vous recherchez une carte Pokémon au Japon ? Décrivez votre recherche à HoloKira. Budget minimum de 100 €, proposition détaillée avant validation.',
       sell:'Proposez vos cartes Pokémon à HoloKira : décrivez votre collection, son état et le prix souhaité pour être recontacté.',
@@ -80,14 +100,16 @@ export function sitemapXml(cards, origin) {
   const urls = paths.map(path => `<url><loc>${escapeHtml(origin+path)}</loc></url>`)
   for (const card of cards) {
     const date = new Date(card.updated_at || card.updatedAt || card.created_at)
-    urls.push(`<url><loc>${escapeHtml(origin+cardPath(card))}</loc>${Number.isFinite(date.getTime()) ? `<lastmod>${date.toISOString()}</lastmod>` : ''}</url>`)
+    const photos = cardImages(card).map(src => `<image:image><image:loc>${escapeHtml(src)}</image:loc></image:image>`).join('')
+    urls.push(`<url><loc>${escapeHtml(origin+cardPath(card))}</loc>${Number.isFinite(date.getTime()) ? `<lastmod>${date.toISOString()}</lastmod>` : ''}${photos}</url>`)
   }
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${urls.join('')}</urlset>`
 }
 export function isCollection(view) { return !['home','about','contact','legal','sell','japanSourcing','admin','notFound','japanProposal','cardDetail'].includes(view) }
 export function initialContent(view, card, cards, meta) {
   const link = (href,label) => `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`
-  const image = c => cardImages(c)[0] ? `<img src="${escapeHtml(cardImages(c)[0])}" alt="${escapeHtml(`${c.name} — ${c.card_set || c.set || ''}`)}" width="300" height="420" style="object-fit:contain;max-width:100%" />` : ''
+  const source = c => card ? cardImages(c)[0] : c.thumbnail_urls?.[0] || c.thumbnailUrls?.[0] || cardImages(c)[0]
+  const image = c => source(c) ? `<img src="${escapeHtml(source(c))}" decoding="async" ${card ? 'fetchpriority="high"' : 'loading="lazy"'} alt="${escapeHtml(`${c.name} — ${c.card_set || c.set || ''}`)}" width="300" height="420" style="object-fit:contain;max-width:100%" />` : ''
   const item = c => `<article>${link(cardPath(c),c.name)}${image(c)}<p>${escapeHtml(c.card_set || c.set)} · ${escapeHtml(c.language)} · ${escapeHtml(c.condition)} · ${escapeHtml(Number(c.price).toFixed(2))} €</p></article>`
   const heading = card ? card.name : titles[view] || 'Page introuvable'
   return `<header>${link('/','HoloKira')} <nav>${link('/boutique','Boutique')} · ${link('/arrivages','Arrivages')} · ${link('/recherche-japon','Recherche Japon')} · ${link('/contact','Contact')}</nav></header><main class="simple-page"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(meta.description)}</p>${card ? `${item(card)}<p>${escapeHtml(card.description)}</p>${card.flaws ? `<p>Défauts : ${escapeHtml(card.flaws)}</p>` : ''}<p>${Number(card.stock)>0 && card.status==='available' ? 'Disponible à la réservation' : 'Indisponible à la réservation'}</p>` : view==='home' || isCollection(view) ? `<section>${cards.length ? cards.map(item).join('') : '<p>Aucune carte dans cette collection pour le moment.</p>'}</section>` : ''}<p>Réservation sans paiement en ligne. Le vendeur confirme les détails et les frais de livraison avant validation.</p>${link('/cartes-pokemon','Consulter toutes les cartes')}</main>`

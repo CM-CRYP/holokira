@@ -839,7 +839,8 @@ function HoloCardShowcase({ cards, openCardPage, site }) {
 }
 
 function CardArt({ card, large = false, priority = false }) {
-  const primaryImage = getCardImages(card)[0]
+  const original = getCardImages(card)[0]
+  const primaryImage = large ? original : card.thumbnailUrls?.[0] || original
   const hasPhoto = Boolean(primaryImage)
 
   return (
@@ -851,7 +852,9 @@ function CardArt({ card, large = false, priority = false }) {
       ].filter(Boolean).join(' ')}
       style={{ '--card-accent': card.color }}
     >
-      {primaryImage && <img src={primaryImage} alt={card.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : 'auto'} decoding="async" />}
+      {primaryImage && <img src={primaryImage} onError={event => {
+        if (original && event.currentTarget.getAttribute('src') !== original) event.currentTarget.src = original
+      }} alt={card.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : 'auto'} decoding="async" />}
       <div className="card-art-top">
         <span>{card.language}</span>
         <strong>{card.grade}</strong>
@@ -1830,7 +1833,7 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
         </article>
         <article>
           <h2>Descriptif</h2>
-          <p>{card.description || 'Contacte le vendeur pour obtenir des précisions sur cette carte.'}</p>
+          <p style={{whiteSpace:'pre-line', overflowWrap:'anywhere'}}>{card.description || 'Contacte le vendeur pour obtenir des précisions sur cette carte.'}</p>
           <div className="condition-notice"><strong>État : {card.condition || 'À préciser'}</strong><p>{card.flaws || 'Défauts non précisés. Consulte les photos et demande des précisions avant de réserver.'}</p></div>
           <p>{site.copy[site.language].paymentNote}</p>
         </article>
@@ -1996,7 +1999,7 @@ function CardPhotoGallery({ card, images }) {
   return (
     <section ref={galleryRef} className="photo-gallery" aria-label="Photos de la carte">
       <button className="photo-main" type="button" onClick={() => setZoomOpen(true)}>
-        <img src={activeImage} alt={`${card.name} - photo ${activeIndex + 1}`} />
+        <img src={activeImage} fetchPriority="high" decoding="async" alt={`${card.name} - photo ${activeIndex + 1}`} />
         <span>Zoomer · {activeIndex + 1} / {images.length}</span>
       </button>
       {images.length > 1 && (
@@ -2009,7 +2012,7 @@ function CardPhotoGallery({ card, images }) {
               type="button"
               onClick={() => selectImage(index)}
             >
-              <img src={image} alt={`${card.name} miniature ${index + 1}`} loading="lazy" decoding="async" />
+              <img src={card.thumbnailUrls?.[index] || image} fetchPriority="low" alt={`${card.name} miniature ${index + 1}`} loading="lazy" decoding="async" />
               <span>{index === 0 ? 'Principale' : `Photo ${index + 1}`}</span>
             </button>
           ))}
