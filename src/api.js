@@ -217,7 +217,10 @@ export async function fetchCards({ includePrivateNotes = false } = {}) {
   const { data, error } = await supabase.from('cards').select('*').order('created_at')
   if (error) return null
 
-  const cards = data.map(fromCardRow)
+  const {data: passports,error: passportError}=await supabase.from('hk_passports').select('*')
+  if(passportError && includePrivateNotes)throw passportError
+  const byId=new Map((passports||[]).map(p=>[p.card_id,p]))
+  const cards = data.map(row=>({...fromCardRow(row),passport:byId.get(row.id)||null}))
   if (!includePrivateNotes || cards.length === 0) return cards
 
   const { data: notes, error: notesError } = await supabase

@@ -12,7 +12,7 @@ import {
   Eye,
   FileText,
   Globe2,
-  Heart,
+  Heart, House,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -40,7 +40,7 @@ import Papa from 'papaparse'
 import { starterSite } from './data'
 import { publicRoutes, pageMeta, productData, collectionCards, isCollection, compact } from './seo.js'
 import {
-  deleteRemoteCard,
+  supabase, deleteRemoteCard,
   fetchCards,
   fetchSiteSettings,
   saveSiteSettings,
@@ -407,7 +407,7 @@ function savePublicCards(cards) {
 
 function getCardSearchText(card) {
   return normalizeSearchText([
-    card.name,
+    card.name, card.passport?.year,card.passport?.edition,card.passport?.artist,card.passport?.number,card.passport?.rarity,
     card.set,
     card.description,
     card.rarity,
@@ -483,7 +483,11 @@ function getSmartTags(card, signals) {
   const additions = [
     signals.japanese ? 'Japonais' : '',
     signals.vintage ? 'Vintage JP' : '',
+    card.passport?.exclusive ? 'Exclusivité' : '',
+    /\bPSA\s*10\b/i.test([card.name,card.grade].join(' ')) ? 'PSA 10' : '',
+    /\brare\b|^(SAR|SR|UR|AR|HR|RRR?)$/i.test(card.passport?.rarity||card.rarity) ? 'Rare' : '',
     signals.promo ? 'Promo' : '',
+    Date.now()>=Date.parse(card.addedAt) && Date.now()-Date.parse(card.addedAt)<14*86400000?'Nouveauté':'',
     signals.vending ? 'Vending' : '',
     signals.nonGlossy ? 'Non-glossy' : '',
     signals.dracaufeu ? 'Dracaufeu' : '',
@@ -797,45 +801,244 @@ function getCardStory(card) {
   }
 }
 
-function HoloCardShowcase({ cards, openCardPage, site }) {
-  const isFr = site.language === 'fr'
-  if (!cards.length) return <section className="catalog-empty-hero"><PackageCheck size={44} /><h2>{isFr ? 'Le catalogue se prépare' : 'The catalog is coming soon'}</h2><p>{isFr ? 'Les prochaines cartes seront présentées ici avec leurs photos et leur état.' : 'Upcoming cards will appear here with photos and condition details.'}</p></section>
-  const showcaseCards = cards.slice(0, 5)
+function deal(lines) {
+  const count=lines.reduce((n,x)=>n+x.qty,0)
+  const cents=lines.reduce((n,x)=>n+Math.round(x.card.price*100)*x.qty,0)
+  const rate=count>=5?10:count>=3?5:0
+  return {rate,total:Math.round(cents*(100-rate)/100)/100}
+}
 
-  return (
-    <section className="holo-stage" aria-label="Vitrine de cartes holographiques">
-      <div className="holo-aura" />
-      <div className="holo-particles" aria-hidden="true">
-        {Array.from({ length: 18 }).map((_, index) => (
-          <i key={index} style={{ '--i': index }} />
-        ))}
-      </div>
-      <div className="holo-deck">
-        {showcaseCards.map((card, index) => (
-          <AppLink href={getCardPath(card)}
-            className={`holo-card holo-card-${index + 1}`}
-            type="button"
-            key={card.id}
-            onClick={() => openCardPage(card)}
-            style={{ '--card-accent': card.color }}
-          >
-            <span className="holo-card-inner">
-              <CardArt card={card} large priority={index === 0} />
-              <span className="holo-card-copy">
-                <b>{card.name}</b>
-                <small>{card.set}</small>
-                <strong>{formatMoney(card.price)}</strong>
-              </span>
-            </span>
-          </AppLink>
-        ))}
-      </div>
-      <div className="holo-panel">
-        <span>{isFr ? 'Sélection HoloKira' : 'HoloKira selection'}</span>
-        <strong>{cards.length} {isFr ? 'cartes à explorer' : 'cards to explore'}</strong>
-      </div>
-    </section>
-  )
+function Showcase({cards,openCardPage}) {
+  const [index,set]=useState(0)
+  const [paused,pause]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [hover,hold]=useState(false)
+  const slides=cards.filter(isReservable).sort((a,b)=>Number(b.featured)-Number(a.featured)||b.price-a.price).slice(0,6)
+  const n=slides.length
+  useEffect(()=>{
+    if(paused||hover||n<2)return
+    const id=setInterval(()=>set(i=>(i+1)%n),6500)
+    return ()=>clearInterval(id)
+  },[paused,hover,n])
+  if(!n)return <div>Prochaine sélection en préparation</div>
+  const c=slides[index%n]
+  return <section className="hk-stage" aria-label="Pièces d’exception" onMouseEnter={()=>hold(true)} onMouseLeave={()=>hold(false)} onFocus={e=>{if(e.target.tagName==='A')pause(true)}}>
+    <div><span>HOLOKIRA　/　SÉLECTION</span><button onClick={()=>pause(!paused)}>{paused?'Lecture':'Pause'}</button></div>
+    <AppLink key={c.id} href={getCardPath(c)} onClick={()=>openCardPage(c)}>
+      <img src={getCardImages(c)[0]} alt={c.name} fetchPriority="high"/>
+      <strong>{c.name}</strong><span>{c.set} · {formatMoney(c.price)}</span>
+    </AppLink>
+    <div><button aria-label="Carte précédente" onClick={()=>set((index+n-1)%n)}><ArrowLeft/></button>
+      {slides.map((s,i)=><button key={s.id} aria-label={s.name} aria-pressed={i===index%n} onClick={()=>set(i)}>{String(i+1).padStart(2,'0')}</button>)}
+      <button aria-label="Carte suivante" onClick={()=>set((index+1)%n)}><ArrowRight/></button></div>
+  </section>
+}
+
+function Film({card,onSelect}) {
+  const [pos,set]=useState(0)
+  const touch=useRef(null)
+  const photos=getCardImages(card),n=photos.length,i=pos%n||0
+  function move(d){set((i+d+n)%n)}
+  return <div className="hk-film" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{
+    const d=e.changedTouches[0].clientX-touch.current
+    if(n>1&&Math.abs(d)>48)move(d>0?-1:1)
+  }}>
+    <AppLink href={getCardPath(card)} onClick={()=>onSelect(card)} aria-label={card.name}>
+      {i===0?<CardArt card={card}/>:<img className="hk-frame" src={photos[i]} alt={card.name+' · '+(i+1)}/>}
+    </AppLink>
+    {n>1&&<><button aria-label="Photo précédente" onClick={()=>move(-1)}><ArrowLeft size={17}/></button><small>{i+1} / {n}</small><button aria-label="Photo suivante" onClick={()=>move(1)}><ArrowRight size={17}/></button></>}
+  </div>
+}
+
+function Inspect({src,name,move}){
+ const [scale,set]=useState(1), ref=useRef(),drag=useRef()
+ function zoom(z){
+   const el=ref.current,x=(el.scrollLeft+el.clientWidth/2)/scale,y=(el.scrollTop+el.clientHeight/2)/scale
+   set(z)
+   requestAnimationFrame(()=>el.scrollTo(x*z-el.clientWidth/2,y*z-el.clientHeight/2))
+ }
+ return <><div className="hk-inspect" ref={ref} tabIndex={0} style={{touchAction:scale>1?'none':'pan-y'}}
+ onPointerDown={e=>{const el=e.currentTarget;el.setPointerCapture(e.pointerId);drag.current=[e.clientX,e.clientY,el.scrollLeft,el.scrollTop]}}
+ onPointerMove={e=>{if(!drag.current||scale===1)return
+ const [x,y,a,b]=drag.current;e.currentTarget.scrollTo(a+x-e.clientX,b+y-e.clientY)}}
+ onPointerCancel={()=>{drag.current=null}}
+ onPointerUp={e=>{const d=e.clientX-(drag.current?.[0]??e.clientX);drag.current=null;if(scale===1&&Math.abs(d)>48)move(d<0?1:-1)}}>
+ <img draggable={false} style={{width:scale*100+'%',height:scale*100+'%'}} src={src} alt={name}/></div>
+ <div className="hk-scale">{[1,2,3,4].map(z=><button key={z} aria-pressed={scale===z} onClick={()=>zoom(z)}>{z}×</button>)}</div></>
+}
+
+function record(k,i=''){
+ if(!supabase||loadLocal('hk-consent',false)!==true)return
+ const day=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'})
+ let id=loadLocal('hk-visitor',{})
+ if(id?.day!==day){id={day,key:crypto.randomUUID()};saveLocal('hk-visitor',id)}
+ supabase.rpc('hk_record',{v:id.key,k,i}).then(()=>{},()=>{})
+}
+function savedList(key){const a=loadLocal(key,[]);return Array.isArray(a)?a:[]}
+function Consent({view,selected}){
+ const [consent,agree]=useState(()=>loadLocal('hk-consent',null))
+ useEffect(()=>{if(consent){record('visit');if(view==='cardDetail'&&selected)record('view',selected.id)}},[consent,view,selected?.id])
+ return ( <div className="hk-privacy"><span>Mesure facultative des visites, des vues et des ajouts aux favoris avec un identifiant renouvelé chaque jour.</span>
+ {[true,false].map(v=><button key={String(v)} aria-pressed={consent===v} onClick={()=>{saveLocal('hk-consent',v);agree(v);if(!v)localStorage.removeItem('hk-visitor')}}>{v?'Accepter':'Refuser'}</button>)}</div>)
+}
+function Cabinet({cards,openCardPage,navigate,view,count,selected,ready}){
+ const [tab,set]=useState(''),[query,search]=useState(''),[watch,change]=useState(()=>savedList('hk-watch'))
+
+ const [rev,update]=useState(0)
+ const box=useRef()
+ useEffect(()=>{const sync=()=>update(x=>x+1);window.addEventListener('holokira:favorites',sync);return()=>window.removeEventListener('holokira:favorites',sync)},[])
+ useEffect(()=>{if(tab)box.current.showModal();else box.current.close()},[tab])
+
+ useEffect(()=>{
+   if(view!=='cardDetail'||!selected||!ready)return
+   saveLocal('hk-seen',[selected.id,...savedList('hk-seen').filter(id=>id!==selected.id)].slice(0,20))
+
+ },[view,selected?.id,ready])
+ const matches=q=>cards.filter(c=>isReservable(c)&&normalizeSearchText(q).split(' ').every(t=>getCardSearchText(c).includes(t)))
+ const arrivals=useMemo(()=>ready?[...new Set(watch.flatMap(w=>matches(w.q).filter(c=>!w.ids.includes(c.id))))]:[],[watch,cards,ready])
+ function save(next){change(next);saveLocal('hk-watch',next)}
+ useEffect(()=>{
+   if(!ready||!cards.length)return
+   const live=new Set(cards.filter(isReservable).map(c=>c.id))
+   if(watch.some(w=>w.ids.some(id=>!live.has(id))))save(watch.map(w=>({...w,ids:w.ids.filter(id=>live.has(id))})))
+ },[cards,ready,watch])
+ const fav=savedList('kc-favorites')
+ const list=tab==='Alertes'?arrivals:(tab==='Souhaits'?fav:savedList('hk-seen')).map(id=>cards.find(c=>c.id===id)).filter(Boolean)
+ function cart(){navigate('shop');requestAnimationFrame(()=>document.getElementById('shop-cart')?.scrollIntoView())}
+ return <>
+ <nav className="hk-dock" aria-label="Espace collectionneur">
+ <button onClick={()=>navigate('home')}><House/>Accueil</button><button onClick={()=>navigate('shop')}><Search/>Boutique</button>
+ <button onClick={()=>set('Souhaits')}><Heart/>Souhaits {fav.length||''}</button>
+ <button onClick={()=>set('Alertes')}><Bell/>Alertes {arrivals.length||''}</button>
+ <button onClick={cart}><ShoppingBag/>Panier {count||''}</button>
+ </nav>
+ <div className="hk-shelf"><button onClick={()=>set('Souhaits')}><Heart size={16}/> Mes souhaits ({fav.length})</button>
+ <button onClick={()=>set('Historique')}>Vues récemment</button><button onClick={()=>set('Alertes')}><Bell size={16}/> {arrivals.length?arrivals.length+' nouveautés':'Mes alertes'}</button></div>
+ <dialog ref={box} className="hk-box" onClose={()=>set('')}>
+ <button className="hk-close" onClick={()=>set('')}>Fermer ×</button><h2>Ma collection</h2>
+ <div className="hk-tabs">{['Souhaits','Historique','Alertes'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>set(t)}>{t}</button>)}</div>
+ <p>Enregistré sur ce navigateur.</p>
+ {tab==='Alertes'&&<><p>Les nouvelles disponibilités apparaissent ici au retour sur le site et pendant ta visite.</p>
+ <form onSubmit={e=>{e.preventDefault();const q=query.trim();if(q&&!watch.some(w=>w.q===q)){save([...watch,{q,ids:matches(q).map(c=>c.id)}]);search('')}}}>
+ <input required maxLength={70} placeholder="Pokémon, extension, numéro…" aria-label="Recherche à suivre" value={query} onChange={e=>search(e.target.value)}/><button disabled={!ready||!query.trim()}>Suivre</button></form>
+ {watch.map(w=><button key={w.q} onClick={()=>save(watch.filter(o=>o!==w))}>{w.q} ×</button>)}
+ {arrivals.length>0&&<button onClick={()=>save(watch.map(w=>({...w,ids:matches(w.q).map(c=>c.id)})))}>Tout marquer comme vu</button>}</>}
+ {tab==='Historique'&&<button onClick={()=>{saveLocal('hk-seen',[]);update(rev+1)}}>Effacer l’historique</button>}
+ {!list.length&&<p>{tab==='Souhaits'?'Touche le cœur sur une fiche pour la retrouver ici.':tab==='Alertes'?'Aucune nouvelle correspondance.':'Aucune fiche consultée.'}</p>}
+ {list.map(c=><div className="hk-entry" key={c.id}><button onClick={()=>{set('');openCardPage(c)}}><img src={c.thumbnailUrls?.[0]||c.imageUrl} alt=""/>{c.name} · {isReservable(c)?formatMoney(c.price):'Indisponible'}</button><FavoriteButton cardId={c.id} compact/></div>)}
+ </dialog>
+
+ </>
+}
+function Offer({card}){
+ const [msg,set]=useState('')
+ async function send(e){
+   e.preventDefault()
+   const form=e.currentTarget
+   set('Envoi…')
+   try{
+     const {error}=await supabase.from('hk_offers').insert({card_id:card.id,email:form.elements.email.value.trim(),amount:Number(form.elements.amount.value)})
+     if(error)throw error
+     form.reset();set('Offre enregistrée. Le vendeur pourra te répondre par e-mail.')
+   }catch{set('Envoi impossible. Vérifie ton adresse et la disponibilité.')}
+ }
+ return <details className="hk-offer"><summary>Faire une offre</summary>
+ <form onSubmit={send}><p>Proposition sans engagement. La carte reste disponible jusqu’à réservation.</p>
+ <label>Ton e-mail<input name="email" type="email" required maxLength={254}/></label>
+ <label>Offre en euros<input name="amount" type="number" step=".01" min=".01" max={card.price} required/></label>
+ <button disabled={msg==='Envoi…'}>Transmettre au vendeur</button><span role="status">{msg}</span></form></details>
+}
+const fields={year:'Année de sortie',edition:'Extension originale',artist:'Illustrateur',number:'Numéro officiel',rarity:'Rareté',detail:'État détaillé',history:'Histoire de la carte'}
+function passport(c){
+ const p=c.passport||{}
+ const years=[...new Set((c.description||'').match(/\b(?:199[0-9]|20[012][0-9])\b/g)||[])]
+ const refs=[...new Set(([c.name,c.description].join(' ')).match(/\b\d{1,4}\/(?:\d{2,4}|[A-Z0-9]+-P|P)\b/g)||[])]
+ return {...p,year:p.year||years.join(" · "),edition:p.edition||c.set,number:p.number||refs.join(' · '),rarity:p.rarity||c.rarity,detail:p.detail||[c.condition,c.flaws].filter(Boolean).join(' · ')}
+}
+function Passport({card}){
+ const p=passport(card),photos=getCardImages(card)
+ return <section className="hk-pass"><small>HOLOKIRA　/　COLLECTION</small><h2>Passeport numérique</h2>
+ <dl>{Object.entries(fields).map(([k,label])=><div key={k}><dt>{label}</dt><dd>{p[k]||'À documenter'}</dd></div>)}</dl>
+ <div className="hk-proof">{photos.map((src,i)=><a key={src} href={src} target="_blank" rel="noreferrer"><img loading="lazy" src={src} alt={card.name+' '+(i+1)}/>{p.front===src?'Recto':p.back===src?'Verso':'Vue '+(i+1)}</a>)}</div>
+ </section>
+}
+
+function Workshop({cards,orders,refresh}){
+ const [db,set]=useState(null),[msg,say]=useState(''),[id,pick]=useState(''),[q,search]=useState(''),[busy,lock]=useState(false)
+ async function load(){
+   const tables=['hk_costs','hk_shipping','hk_offers','hk_stats']
+   const results=await Promise.all(tables.map(async t=>{
+     const rows=[]
+     for(let start=0;;start+=500){
+       const query=supabase.from(t).select('*').order(t==='hk_stats'?'day':t==='hk_offers'?'created_at':t==='hk_costs'?'card_id':'order_id',{ascending:false})
+       if(t==='hk_stats')query.order('kind').order('item')
+       if(t==='hk_offers')query.order('id')
+       const {data,error}=await query.range(start,start+499)
+       if(error)throw error
+       rows.push(...data)
+       if(data.length<500)return {data:rows}
+     }
+   }))
+   if(results.some(r=>r.error))throw Error()
+   const [costs,shipping,offers,stats]=results.map(r=>r.data)
+   set({costs:Object.fromEntries(costs.map(r=>[r.card_id,Number(r.cost)])),shipping:Object.fromEntries(shipping.map(r=>[r.order_id,r])),offers,stats})
+ }
+ useEffect(()=>{load().catch(()=>say('Chargement impossible. Actualise la page.'))},[])
+ async function run(action){
+  lock(true);say('Enregistrement…')
+  try{await action();await load();say('Enregistré')}
+  catch{say('Vérifie les données et actualise avant de réessayer.')}
+  finally{lock(false)}
+ }
+ async function write(table,row){
+  const {error}=await supabase.from(table).upsert(row)
+  if(error)throw error
+ }
+ if(!db)return <p>{msg||'Chargement…'}</p>
+ const {costs,shipping,offers,stats}=db
+ const done=orders.filter(o=>o.status==='Terminée')
+ const revenue=done.reduce((a,o)=>a+o.total,0)
+ const missing=done.filter(o=>!o.lines.length||o.lines.some(l=>costs[l.id]==null))
+ const profit=revenue-done.reduce((a,o)=>a+Number(shipping[o.id]?.expenses||0)+o.lines.reduce((s,l)=>s+l.qty*(costs[l.id]||0),0),0)
+ const stale=cards.filter(isReservable).map(c=>[c,Math.floor((Date.now()-Date.parse(c.addedAt))/86400000)]).filter(([,n])=>n>=60).sort((a,b)=>b[1]-a[1])
+ const lookup=key=>cards.find(c=>c.id===key)?.name||key
+ const hits=cards.filter(c=>getCardSearchText(c).includes(normalizeSearchText(q)))
+ const card=hits.find(c=>c.id===id)||hits[0]
+ const p=card?passport(card):{}
+ function rank(kind){
+  const counts={}
+  for(const s of stats.filter(s=>s.kind===kind))counts[s.item]=(counts[s.item]||0)+Number(s.n)
+  return Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([key,n])=><p key={key}>{lookup(key)} · <b>{n}</b></p>)
+ }
+ const days=stats.filter(r=>r.kind==='visit')
+ return <section className="admin-panel hk-admin">
+ <h2>Pilotage de la boutique</h2><output role="status">{msg}</output>
+ <div className="hk-kpis"><div>CA · ventes terminées<b>{formatMoney(revenue)}</b></div><div>Bénéfice après frais saisis<b>{missing.length?missing.length+' vente(s) à compléter':formatMoney(profit)}</b></div>
+ <div>En stock depuis 60 jours<b>{stale.length}</b></div><div>Offres à traiter<b>{offers.filter(o=>o.stage==='Nouvelle').length}</b></div></div>
+ <p>Hors taxes et frais non saisis. Calcul avec le coût unitaire actuellement renseigné et le total remisé des réservations terminées.</p>
+ <details open><summary>Audience sur 30 jours</summary><p>Visiteurs ayant accepté la mesure. Une vue et un ajout maximum par navigateur, carte et jour. Heure de Paris.</p>
+ <div className="hk-kpis"><div><b>Visiteurs par jour</b>{days.map(r=><p key={r.day}>{r.day} · {r.n}</p>)}{!days.length&&'En attente des premières visites'}</div><div><b>Les plus consultées</b>{rank('view')}</div><div><b>Ajouts aux favoris</b>{rank('heart')}</div></div></details>
+ <details><summary>Stock dormant · {stale.length}</summary>{stale.map(([c,n])=><p key={c.id}>{c.name} · {n} jours · {formatMoney(c.price)}</p>)}</details>
+ <details open><summary>Prix d’achat, marge et passeport</summary>
+ <input aria-label="Filtrer les fiches" placeholder="Rechercher une carte" value={q} onChange={e=>search(e.target.value)}/>
+ <select aria-label="Fiche" value={card?.id||''} onChange={e=>pick(e.target.value)}>{hits.map(c=><option key={c.id} value={c.id}>{c.name} · {costs[c.id]==null?'Coût à compléter':'Marge '+formatMoney(c.price-costs[c.id])}</option>)}</select>
+ {card?<div key={card.id}><form onSubmit={e=>{e.preventDefault();const cost=Number(e.currentTarget.elements.cost.value);run(()=>write('hk_costs',{card_id:card.id,cost}))}}>
+ <label>Achat unitaire privé (€)<input type="number" name="cost" required min="0" step=".01" defaultValue={costs[card.id]??''}/></label>
+ <p>Vente {formatMoney(card.price)} · Marge avant remise {costs[card.id]==null?'à calculer':formatMoney(card.price-costs[card.id])}</p>
+ <button disabled={busy}>Enregistrer le coût</button></form>
+ <form onSubmit={e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));if(data.front&&data.front===data.back){say('Choisis deux vues différentes.');return}
+ run(async()=>{await write('hk_passports',{...data,exclusive:!!data.exclusive,card_id:card.id});await refresh()})}}>
+ {Object.entries(fields).map(([k,v])=><label key={k}>{v}<textarea name={k} defaultValue={card.passport?.[k]||''} placeholder={p[k]||v}/></label>)}
+ {['front','back'].map(k=><label key={k}>{k==='front'?'Recto':'Verso'}<select name={k} defaultValue={p[k]||''}><option value="">Non confirmé</option>{getCardImages(card).map((src,i)=><option value={src} key={src}>Vue {i+1}</option>)}</select></label>)}
+ <label><input name="exclusive" type="checkbox" defaultChecked={p.exclusive}/> Exclusivité</label>
+ <button disabled={busy}>Publier le passeport</button></form><Passport card={card}/></div>:'Aucun résultat'}</details>
+ <details><summary>Offres reçues · {offers.length}</summary>{offers.map(o=><div key={o.id}><p>{lookup(o.card_id)} · {formatMoney(o.amount)} · {formatDateTime(o.created_at)} · <a href={'mailto:'+encodeURIComponent(o.email)}>{o.email}</a></p>
+ <select aria-label="État de l’offre" value={o.stage} disabled={busy} onChange={e=>{const stage=e.target.value;run(()=>write('hk_offers',{...o,stage}))}}>{['Nouvelle','En discussion','Acceptée','Refusée'].map(x=><option key={x}>{x}</option>)}</select></div>)}<p>Le statut sert au suivi interne. Réponds au client pour confirmer le prix et la vente.</p></details>
+ <details><summary>Commandes et expéditions · {orders.length}</summary>{orders.map(o=><form key={o.id} onSubmit={e=>{e.preventDefault();const row=Object.fromEntries(new FormData(e.currentTarget));run(()=>write('hk_shipping',{...row,order_id:o.id}))}}>
+ <strong>{o.id} · {o.customer} · {o.status} · {formatMoney(o.total)}</strong>
+ <select name="stage" aria-label="Expédition" defaultValue={shipping[o.id]?.stage}>{['En attente','À préparer','Expédiée','Livrée','Retour','Annulée'].map(s=><option key={s}>{s}</option>)}</select>
+ <input name="carrier" placeholder="Transporteur" defaultValue={shipping[o.id]?.carrier}/><input name="tracking" placeholder="Numéro de suivi" defaultValue={shipping[o.id]?.tracking}/>
+ <label>Frais à ta charge (€)<input required type="number" min="0" step=".01" name="expenses" defaultValue={shipping[o.id]?.expenses??0}/></label><button disabled={busy}>Enregistrer l’expédition</button></form>)}</details>
+ </section>
 }
 
 function CardArt({ card, large = false, priority = false }) {
@@ -893,6 +1096,7 @@ function FavoriteButton({ cardId, compact = false }) {
     const next = current.includes(cardId)
       ? current.filter((id) => id !== cardId)
       : [...current, cardId]
+    if(next.includes(cardId))record('heart',cardId)
     saveLocal('kc-favorites', next)
     window.dispatchEvent(new CustomEvent('holokira:favorites'))
   }
@@ -1018,7 +1222,7 @@ function HomeView({ cards, openCardPage, setView, site, t }) {
             </AppLink>
           </div>
         </div>
-        <HoloCardShowcase cards={showcase} openCardPage={openCardPage} site={site} />
+        <Showcase cards={showcase} openCardPage={openCardPage} site={site} />
       </section>
       <section className="home-focus">
         <div>
@@ -1069,11 +1273,11 @@ function ProductCard({ card, selected, onSelect, onAdd, onShare, t }) {
 
   return (
     <article className={`${selected ? 'product-card selected' : 'product-card'} ${unavailable ? 'reserved' : ''}`}>
+      <Film card={card} onSelect={onSelect}/>
       <AppLink href={getCardPath(card)} className="product-open" type="button" onClick={() => onSelect(card)}>
         <span className="badge-row" aria-hidden={badges.length === 0}>
           {badges.map((badge) => <span className="card-badge" key={badge}>{badge}</span>)}
         </span>
-        <CardArt card={card} />
         <div className="product-info">
           <div>
             <h3>{card.name}</h3>
@@ -1200,7 +1404,7 @@ function Filters({
         <input
           aria-label={isFr ? 'Rechercher une carte' : 'Search cards'} value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={site.copy[site.language].searchPlaceholder}
+          placeholder={isFr?'Pokémon, année, extension, numéro…':'Pokémon, year, set, number…'}
         />
       </label>
       <label>
@@ -1372,6 +1576,7 @@ function CartPanel({
   const lines = cart
     .map((item) => ({ ...item, card: cards.find((card) => card.id === item.id) }))
     .filter((item) => item.card)
+  const discount=deal(lines)
   const subtotal = lines.reduce((sum, item) => sum + item.card.price * item.qty, 0)
 
   return (
@@ -1408,7 +1613,9 @@ function CartPanel({
       </div>
       <div className="totals">
         <span>{t.subtotal} <b>{formatMoney(subtotal)}</b></span>
-        <strong>{t.total} {formatMoney(subtotal)}</strong>
+        <small>−5 % dès 3 articles · −10 % dès 5, hors livraison</small>
+        {discount.rate>0&&<span>Remise lot ({discount.rate} %) <b>−{formatMoney(subtotal-discount.total)}</b></span>}
+        <strong>{t.total} {formatMoney(discount.total)}</strong>
       </div>
       {lines.length > 0 && (
         <form className="checkout-form" onSubmit={checkout}>
@@ -1634,9 +1841,7 @@ function CardsView({ cards, openCardPage, addToCart, copyCardLink, site, t }) {
               className={!isReservable(card) ? 'inventory-card reserved' : 'inventory-card'}
               key={card.id}
             >
-              <AppLink href={getCardPath(card)} className="inventory-open" onClick={() => openCardPage(card)}>
-                <CardArt card={card} />
-              </AppLink>
+              <div className="inventory-open"><Film card={card} onSelect={openCardPage}/></div>
               <div className="inventory-copy">
                 {badges.length > 0 && (
                   <span className="inventory-badges">
@@ -1704,10 +1909,12 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
   const story = getCardStory(card)
   const signals = getCollectionSignals(card)
   const similarCards = (cards || [])
-    .filter((candidate) => candidate.id !== card.id)
+    .filter((candidate) => candidate.id !== card.id && isReservable(candidate))
     .map((candidate) => {
       const candidateSignals = getCollectionSignals(candidate)
       const score = Number(candidate.set === card.set) * 4
+        + Number(card.passport?.edition && candidate.passport?.edition===card.passport.edition || false)*5
+        + Number(candidate.name.split(' ')[0]===card.name.split(' ')[0] && !/^lot/i.test(card.name))*7
         + Number(candidate.type === card.type) * 2
         + Number(candidateSignals.japanese === signals.japanese)
         + Number(candidateSignals.vintage === signals.vintage)
@@ -1754,7 +1961,7 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
           <h1>{card.name}</h1>
           <p>{card.set}</p>
           <strong>{formatMoney(card.price)}</strong>
-          <span className="price-mode">{card.negotiable ? 'Prix négociable' : 'Prix ferme'}</span>
+          {reservable && <Offer key={card.id} card={card}/>}
           <div className="card-detail-actions">
             <button className="checkout" type="button" onClick={() => addToCart(card.id)} disabled={!reservable}>
               <ShoppingBag size={18} />
@@ -1785,6 +1992,7 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
           )}
         </div>
       </section>
+      <Passport card={card}/>
       <section className="card-story-panel">
         <div>
           <span>Collection</span>
@@ -1960,7 +2168,6 @@ function CardPhotoGallery({ card, images }) {
   const [zoomOpen, setZoomOpen] = useState(false)
   const activeImage = images[activeIndex] || images[0]
   const galleryRef = useRef(null)
-  const touchStart = useRef(null)
   useEffect(() => {
     if (!zoomOpen) return
     const previousFocus = document.activeElement
@@ -2026,7 +2233,7 @@ function CardPhotoGallery({ card, images }) {
               <ArrowLeft size={22} />
             </button>
           )}
-          <img src={activeImage} alt={`${card.name} zoom ${activeIndex + 1}`} onTouchStart={e => { touchStart.current = e.touches[0].clientX }} onTouchEnd={e => { if (touchStart.current !== null) { const delta = e.changedTouches[0].clientX - touchStart.current; if (Math.abs(delta) > 50) move(delta < 0 ? 1 : -1); touchStart.current = null } }} />
+          <Inspect key={activeImage} src={activeImage} name={card.name} move={move}/>
           {images.length > 1 && (
             <button className="zoom-nav next" type="button" onClick={() => move(1)} aria-label="Photo suivante">
               <ArrowRight size={22} />
@@ -2292,6 +2499,9 @@ function JapanSourcingPage({ draft, setDraft, submitRequest, site, t, sending })
           />
         </Field>
         <div className="form-pair">
+          <Field label="Référence et extension"><TextInput value={draft.refCode||''} onChange={refCode=>setDraft({...draft,refCode})} placeholder="ex. 207/BW-P"/></Field>
+          <Field label="Certification souhaitée"><select value={draft.cert||''} onChange={e=>setDraft({...draft,cert:e.target.value})}>{['','Non gradée','PSA 9 ou mieux','PSA 10','CGC','BGS'].map(x=><option key={x} value={x}>{x||'Indifférent'}</option>)}</select></Field>
+          <Field label="Délai souhaité"><input type="date" value={draft.until||''} onChange={e=>setDraft({...draft,until:e.target.value})}/></Field>
           <Field label={isFr ? 'État et critères souhaités' : 'Condition and criteria'}>
             <TextInput value={draft.condition} onChange={(value) => setDraft({ ...draft, condition: value })} placeholder={isFr ? 'État, édition, gradée ou raw...' : 'Condition, edition, graded or raw...'} />
           </Field>
@@ -3944,6 +4154,7 @@ function AdminView({
                 <StatCard icon={FileText} label={t.sellRequests} value={sellRequests.length} tone="gold" />
                 <StatCard icon={BarChart3} label={t.lowStock} value={lowStock} tone="ink" />
               </section>
+              <Workshop cards={cards} orders={orders} refresh={refreshAdminData}/>
               <section className="admin-panel recent-reservations">
                 <div className="panel-title admin-panel-title"><h2>Réservations récentes</h2><span>Les cinq dernières demandes reçues.</span></div>
                 {orders.slice(0, 5).map((order) => <div key={order.id}><strong>{order.id} · {order.customer}</strong><span>{formatMoney(order.total)} · {normalizeStatus(order.status)}</span></div>)}
@@ -4469,6 +4680,7 @@ function App() {
       : [...cart, { id, qty: 1 }]
     setCart(next)
     saveLocal('kc-cart', next)
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.cart-pill,.hk-dock button:last-child').forEach(el=>el.animate([{transform:'scale(1)'},{transform:'translateY(-5px) scale(1.16)',color:'var(--red)'},{transform:'scale(1)'}],{duration:480}))
     flash(t.productAdded)
   }
 
@@ -4579,7 +4791,7 @@ function App() {
         flash(site.language === 'fr' ? 'Le budget minimum est de 100 €.' : 'The minimum budget is €100.')
         return
       }
-      const result = await createJapanRequest(japanDraft)
+      const result = await createJapanRequest({...japanDraft,condition:[japanDraft.refCode,japanDraft.cert,japanDraft.until && 'Échéance '+japanDraft.until,japanDraft.condition].filter(Boolean).join(' · ')})
       if (!result.saved || !result.token) {
         flash(result.error?.message || 'Impossible d’enregistrer la recherche.')
         return
@@ -4612,7 +4824,7 @@ function App() {
         .filter((item) => item.card)
       if (!lines.length) return
 
-      const subtotal = lines.reduce((sum, item) => sum + item.card.price * item.qty, 0)
+      const subtotal = deal(lines).total
       const cartItems = lines.map((item) => ({
         id: item.card.id,
         name: item.card.name,
@@ -4653,7 +4865,7 @@ function App() {
       }
       const nextOrder = {
         ...order,
-        ...(reservationResult.receipt || {}),
+        ...reservationResult.receipt,
         emailSent: Boolean(reservationResult.emailSent),
         notificationNote: '',
       }
@@ -4711,6 +4923,7 @@ function App() {
         setLanguage={setLanguage}
         toggleColorMode={toggleColorMode}
       />
+      {view!=='admin'&&<Cabinet cards={cards} openCardPage={openCardPage} navigate={navigate} view={view} count={cartCount} selected={selected} ready={catalogState==='ready'}/>}
       {catalogState !== 'ready' && view !== 'admin' && <div className="service-notice" role="status">{catalogState === 'loading' ? (site.language === 'fr' ? 'Chargement du catalogue…' : 'Loading the catalog…') : <>{site.language === 'fr' ? 'Les réservations sont momentanément indisponibles. Contacte-nous : ' : 'Reservations are temporarily unavailable. Contact us: '}<a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a> <button type="button" onClick={() => window.location.reload()}>{site.language === 'fr' ? 'Réessayer' : 'Retry'}</button></>}</div>}
       {sending && <div className="service-notice" role="status">{site.language === 'fr' ? 'Envoi en cours…' : 'Sending…'}</div>}
       {view === 'notFound' && <main className="simple-page"><h1>{site.language === 'fr' ? 'Page introuvable' : 'Page not found'}</h1><button type="button" onClick={() => navigate('shop')}>{t.shop}</button></main>}
@@ -4970,6 +5183,7 @@ function App() {
           refreshAdminData={refreshAdminData}
         />
       )}
+      {view !== 'admin' && <Consent view={view} selected={selected}/>}
       {view !== 'admin' && <SiteFooter site={site} setView={navigate} t={t} />}
       <Toast toast={toast} />
     </div>

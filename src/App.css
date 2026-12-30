@@ -3530,3 +3530,76 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .shop-layout .hero-actions button { border-radius:10px; }
   #shop-cart { scroll-margin-top:78px; }
 }
+
+/* HoloKira | collection */
+.hk-stage{align-self:center;display:grid;min-width:0;gap:18px;padding:clamp(14px,3vw,32px);border-radius:26px;margin:22px 0;color:#fff8e6;background:radial-gradient(ellipse at 32% 43%,#36505b,transparent 58%),radial-gradient(ellipse at 87% 56%,#582c43,transparent 62%),#10151d;box-shadow:0 24px 58px #09152830}
+.hk-stage>div,.hk-shelf,.hk-tabs,.hk-privacy,.hk-entry,.hk-scale{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.hk-stage>div{justify-content:space-between;font:600 11px var(--ui);letter-spacing:.13em;color:#e1c897;gap:2px}
+.hk-stage>a{display:grid;justify-items:center;text-align:center;gap:7px;color:inherit;text-decoration:none}
+.hk-stage img{width:100%;height:clamp(250px,46vh,520px);object-fit:contain;filter:drop-shadow(0 13px 15px #0006);margin-bottom:12px}
+.hk-stage strong{font:650 clamp(20px,2vw,28px)/1.16 var(--ui);letter-spacing:-.03em}
+.hk-stage a span{color:#e1c897;font-size:14px}
+:is(.hk-stage,.hk-shelf,.hk-dock,.hk-box,.hk-offer,.hk-admin,.hk-scale,.hk-privacy) button,.hk-offer summary{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:14px;cursor:pointer;min-height:40px;padding:7px 14px;font:650 13px var(--ui)}
+.hk-stage button,.hk-scale button{padding:4px;min-width:30px;border:0;color:white}
+.hk-stage button:first-child,.hk-stage button:last-child{padding:5px 8px}
+:is(.hk-stage,.hk-scale,.hk-tabs,.hk-privacy) button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:is(.hk-stage,.hk-scale) button[aria-pressed=true]{background:#f7dfb4;color:#12141d}
+.hk-shelf{padding:10px 4vw;border-bottom:1px solid var(--line);background:var(--surface)}
+.hk-shelf button{border:0;min-height:32px}
+.hk-shelf button:hover,.hk-admin button:hover,.hk-box button:hover{color:var(--red)}
+.hk-film{position:relative;overflow:hidden;border-radius:12px;margin:10px;touch-action:pan-y pinch-zoom}
+.hk-film>a,.hk-film img.hk-frame{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:var(--paper-deep)}
+.hk-film button,.hk-film small{position:absolute;background:#0e151dc9;color:white;display:grid;place-items:center;top:50%;transform:translateY(-50%);border:1px solid #fff4;border-radius:50%;width:36px;height:36px;cursor:pointer;left:5px}
+.hk-film button:last-child{right:5px;left:auto}
+.hk-film small{left:50%;transform:translateX(-50%);bottom:6px;top:auto;border-radius:14px;width:auto;padding:3px 11px;height:auto;font:650 11px var(--ui);pointer-events:none}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ .hk-film:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(112deg,transparent 30%,#93e7ff35,#fda4ff36,#fff3aa44,transparent 70%);transform:translateX(-110%);transition:transform .85s;mix-blend-mode:screen}
+ .hk-film:hover:after{transform:translateX(110%)}
+ .hk-stage a{animation:appearHK .45s ease-out}
+}
+@keyframes appearHK{from{opacity:.3;transform:translateY(7px)}}
+.hk-box{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:22px;width:min(94vw,560px);max-height:85dvh;padding:22px;overscroll-behavior:contain}
+.hk-box::backdrop{background:#050a14a8;backdrop-filter:blur(6px)}
+.hk-box .hk-close{float:right}
+.hk-box h2{margin:6px 0 24px}
+.hk-entry{justify-content:space-between;flex-wrap:nowrap;border-top:1px solid var(--line);padding:10px 0}
+.hk-entry button{border:0;text-align:left;padding:4px}
+.hk-entry img{width:48px;height:64px;object-fit:contain}
+.hk-privacy{padding:24px;color:var(--muted);font-size:12px}
+.hk-dock{display:none}
+.hk-offer summary{width:100%;border-color:var(--ink)}
+.hk-offer form,.hk-admin form,.hk-box form{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:12px 0}
+:is(.hk-admin,.hk-offer,.hk-box) label{display:grid;flex:1 1 190px;font-size:13px;gap:6px;min-width:0}
+:is(.hk-box,.hk-admin,.hk-offer) :is(input:not([type=checkbox]),textarea,select){border-radius:10px;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px;width:100%;min-width:0;max-width:100%;font:400 16px var(--ui)}
+.hk-pass,.hk-admin details{background:var(--surface);padding:clamp(15px,3vw,30px);border:1px solid var(--line);border-radius:18px;min-width:0;overflow-wrap:anywhere;margin:16px 0}
+.hk-pass small{color:var(--muted);letter-spacing:.16em;font-size:11px}
+.hk-pass dl,.hk-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:16px}
+.hk-pass dl>div,.hk-kpis>div{border-top:1px solid var(--line);padding:14px 0}
+.hk-pass dl>div:last-child{grid-column:1/-1}
+.hk-pass dt{font-size:13px;color:var(--muted)}
+.hk-pass dd,.hk-kpis b{display:block;margin:6px 0;font-weight:650;white-space:pre-line}
+.hk-proof{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px}
+.hk-proof a{color:inherit;text-decoration:none;text-align:center;font-size:12px}
+.hk-proof img{display:block;min-width:78px;width:78px;height:100px;object-fit:contain;margin-bottom:6px}
+.hk-admin summary{cursor:pointer;font-weight:700;margin-bottom:12px}
+.hk-admin output{position:sticky;top:90px;background:var(--paper);z-index:2}
+.hk-admin form{border-top:1px solid var(--line);padding:15px 0}
+.hk-admin form button,.hk-offer button{background:var(--ink);color:var(--paper)}
+.hk-inspect{position:absolute;inset:70px 0 62px;overflow:auto;overscroll-behavior:contain;cursor:grab}
+.zoom-modal .hk-inspect img{display:block;max-width:none;max-height:none;object-fit:contain;pointer-events:none;user-select:none}
+.hk-scale{position:absolute;left:14px;top:16px;background:#1a2028;border-radius:14px}
+.zoom-modal :is(.zoom-nav,.zoom-close,.zoom-count){z-index:2}
+@media(max-width:800px){
+ .app-shell:has(.hk-dock){padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+ .hk-dock{display:grid;grid-template-columns:repeat(5,1fr);background:var(--topbar-bg);backdrop-filter:blur(20px);border-top:1px solid var(--line);position:fixed;inset:auto 0 0;z-index:35;padding:6px 0 calc(6px + env(safe-area-inset-bottom))}
+ .hk-dock button{padding:4px 0;font-size:10px;flex-direction:column;min-height:50px;border:0}
+ .hk-dock svg{width:19px;height:19px}
+ .hk-shelf{padding:4px}
+ .hk-shelf button{font-size:12px;padding:4px}
+ .hk-shelf button:not(:nth-child(2)){display:none}
+ .hk-stage{margin-top:0}
+ .hk-stage button{min-width:24px;font-size:11px}
+ .hk-film{margin:5px}
+ .hk-tabs button{font-size:12px;padding:6px}
+ .toast{bottom:92px}
+}
