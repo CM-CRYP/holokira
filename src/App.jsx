@@ -775,32 +775,6 @@ function getCardBadges(card) {
   ))
 }
 
-function getCardStory(card) {
-  const signals = getCardBadgeSignals(card)
-  const text = getCardSearchText(card)
-  const year = text.match(/\b(19|20)\d{2}\b/)?.[0]
-  const facts = [
-    card.set ? `Origine : ${card.set}` : '',
-    year ? `Année : ${year}` : '',
-    signals.japanese ? 'Version japonaise' : '',
-    signals.vintage ? 'Carte vintage' : '',
-    signals.promo ? 'Édition promo' : '',
-    signals.vending ? 'Expansion Sheet / Vending' : '',
-    signals.nonGlossy ? 'Non-glossy' : '',
-  ].filter(Boolean)
-  const collectorAngle = [
-    signals.dracaufeu ? 'Dracaufeu reste une recherche forte chez les collectionneurs, surtout en version japonaise.' : '',
-    signals.vending ? 'Les cartes Expansion Sheet / Vending ont une identité très différente des séries classiques, ce qui les rend faciles à mettre en avant dans une collection.' : '',
-    signals.promo ? 'Les promos japonaises sont intéressantes car elles viennent souvent de distributions limitées, événements ou produits spécifiques.' : '',
-    signals.vintage ? 'Le côté vintage ajoute une vraie valeur de collection, surtout avec des photos réelles et un état clairement documenté.' : '',
-  ].filter(Boolean)[0]
-
-  return {
-    facts,
-    text: collectorAngle || 'Cette carte est présentée avec photos réelles, état indiqué et réservation sans paiement direct, pour décider tranquillement avant validation avec le vendeur.',
-  }
-}
-
 function deal(lines) {
   const count=lines.reduce((n,x)=>n+x.qty,0)
   const cents=lines.reduce((n,x)=>n+Math.round(x.card.price*100)*x.qty,0)
@@ -948,18 +922,68 @@ function Offer({card}){
  <button disabled={msg==='Envoi…'}>Transmettre au vendeur</button><span role="status">{msg}</span></form></details>
 }
 const fields={year:'Année de sortie',edition:'Extension originale',artist:'Illustrateur',number:'Numéro officiel',rarity:'Rareté',detail:'État détaillé',history:'Histoire de la carte'}
-function passport(c){
- const p=c.passport||{}
- const years=[...new Set((c.description||'').match(/\b(?:199[0-9]|20[012][0-9])\b/g)||[])]
- const refs=[...new Set(([c.name,c.description].join(' ')).match(/\b\d{1,4}\/(?:\d{2,4}|[A-Z0-9]+-P|P)\b/g)||[])]
- return {...p,year:p.year||years.join(" · "),edition:p.edition||c.set,number:p.number||refs.join(' · '),rarity:p.rarity||c.rarity,detail:p.detail||[c.condition,c.flaws].filter(Boolean).join(' · ')}
+function passport(c) {
+  const p = c.passport || {}
+  const source = [c.name, c.description].join(' ')
+  const years = [...new Set(source.match(/\b(?:199[0-9]|20[012][0-9])\b/g) || [])]
+  const refs = [...new Set(Array.from(source.matchAll(/\b(\d{1,4})\s*\/\s*(\d{2,4}|[A-Z0-9]+-P|PLAY|P)\b|\b((?:ADV|PCG|DP|XY|SM|BW|L|S|SV)-P|PLAY)\s+(\d{1,3})\b/gi),
+    m => m[3] ? m[4].padStart(3,'0')+'/'+m[3].toUpperCase() : m[1]+'/'+m[2].toUpperCase()))]
+  return {...p,year:p.year||years.join(' · '),edition:p.edition||c.set,number:p.number||refs.join(' · '),rarity:p.rarity||c.rarity,detail:p.detail||[c.condition,c.flaws].filter(Boolean).join(' · ')}
 }
-function Passport({card}){
- const p=passport(card),photos=getCardImages(card)
- return <section className="hk-pass"><small>HOLOKIRA　/　COLLECTION</small><h2>Passeport numérique</h2>
- <dl>{Object.entries(fields).map(([k,label])=><div key={k}><dt>{label}</dt><dd>{p[k]||'À documenter'}</dd></div>)}</dl>
- <div className="hk-proof">{photos.map((src,i)=><a key={src} href={src} target="_blank" rel="noreferrer"><img loading="lazy" src={src} alt={card.name+' '+(i+1)}/>{p.front===src?'Recto':p.back===src?'Verso':'Vue '+(i+1)}</a>)}</div>
- </section>
+
+function Passport({card}) {
+  const p = passport(card)
+  const photos = getCardImages(card)
+  const [picked, pick] = useState('')
+  const current = [picked,p.front,photos[0]].find(src => photos.includes(src))
+  const index = photos.indexOf(current)
+  const lot = /^(lots? |duo |.* et .* – (Top Sun|McDonald’s 2004))|^Noctali V et Mew|^Latias et Latios/i.test(card.name)
+  const product = /porte-clés|bloc-notes|boosters|duo pack/i.test(card.name)
+  const title = card.name.split(' – ')[0]
+  const ref = p.number || ''
+  const rows = [
+    [product?'Collection':lot?'Séries':'Édition originale',p.edition],
+    [ref.startsWith('Pokédex')?'Repère Pokédex':product?'Référence':lot?'Numéros et repères':'Numéro officiel',ref],
+    [lot?'Illustrations':'Illustration',p.artist],
+    [product?'Format':lot?'Composition':'Rareté et finition',p.rarity],
+    ['Langue',card.language],
+    ['État de cet exemplaire',p.detail]
+  ].filter(([,v])=>v && !/^(?:non renseignée?|à documenter|-)$/i.test(v))
+  const serial = card.id.replace(/^vinted-/,'')
+  const move = offset => pick(photos[(index+offset+photos.length)%photos.length])
+  const caption = (src,i) => src===p.front?'Recto':src===p.back?'Verso':'Vue '+(i+1)
+  return <section className="hk-pass" aria-label="Passeport numérique">
+    <header className="pass-head">
+      <h2><Sparkles size={17} aria-hidden="true"/>Passeport numérique</h2>
+      <span>HOLOKIRA <i/> {p.year || 'COLLECTION'}</span>
+    </header>
+    <div className="pass-layout">
+      {current && <div className="pass-album">
+        <a href={current} target="_blank" rel="noreferrer" aria-label="Ouvrir la photo originale">
+          <img key={current} loading="lazy" decoding="async" src={current} alt={title+' · '+caption(current,index)}/>
+        </a>
+        <div className="pass-controls">
+          {photos.length>1&&<button type="button" aria-label="Vue précédente du passeport" onClick={()=>move(-1)}><ArrowLeft size={18}/></button>}
+          <span aria-live="polite">{caption(current,index)} · {index+1}/{photos.length}</span>
+          {photos.length>1&&<button type="button" aria-label="Vue suivante du passeport" onClick={()=>move(1)}><ArrowRight size={18}/></button>}
+        </div>
+      </div>}
+      <div className="pass-content">
+        <div className="pass-id">HK / {serial}</div>
+        <h3>{title}</h3>
+        <dl>{rows.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {p.history&&<div className="pass-story">
+          <h4>{product?'Origine de la collection':lot?'Dans ce lot':'L’histoire de la carte'}</h4>
+          <p>{p.history}</p>
+        </div>}
+      </div>
+    </div>
+    {photos.length>1&&<div className="hk-proof" aria-label="Toutes les vues">
+      {photos.map((src,i)=><button type="button" key={src} aria-pressed={src===current} onClick={()=>pick(src)}>
+        <img loading="lazy" src={i===0?card.thumbnailUrls?.[0]||src:src} alt=""/>{caption(src,i)}
+      </button>)}
+    </div>}
+  </section>
 }
 
 function Workshop({cards,orders,refresh}){
@@ -1030,7 +1054,7 @@ function Workshop({cards,orders,refresh}){
  {Object.entries(fields).map(([k,v])=><label key={k}>{v}<textarea name={k} defaultValue={card.passport?.[k]||''} placeholder={p[k]||v}/></label>)}
  {['front','back'].map(k=><label key={k}>{k==='front'?'Recto':'Verso'}<select name={k} defaultValue={p[k]||''}><option value="">Non confirmé</option>{getCardImages(card).map((src,i)=><option value={src} key={src}>Vue {i+1}</option>)}</select></label>)}
  <label><input name="exclusive" type="checkbox" defaultChecked={p.exclusive}/> Exclusivité</label>
- <button disabled={busy}>Publier le passeport</button></form><Passport card={card}/></div>:'Aucun résultat'}</details>
+ <button disabled={busy}>Publier le passeport</button></form><Passport key={card.id} card={card}/></div>:'Aucun résultat'}</details>
  <details><summary>Offres reçues · {offers.length}</summary>{offers.map(o=><div key={o.id}><p>{lookup(o.card_id)} · {formatMoney(o.amount)} · {formatDateTime(o.created_at)} · <a href={'mailto:'+encodeURIComponent(o.email)}>{o.email}</a></p>
  <select aria-label="État de l’offre" value={o.stage} disabled={busy} onChange={e=>{const stage=e.target.value;run(()=>write('hk_offers',{...o,stage}))}}>{['Nouvelle','En discussion','Acceptée','Refusée'].map(x=><option key={x}>{x}</option>)}</select></div>)}<p>Le statut sert au suivi interne. Réponds au client pour confirmer le prix et la vente.</p></details>
  <details><summary>Commandes et expéditions · {orders.length}</summary>{orders.map(o=><form key={o.id} onSubmit={e=>{e.preventDefault();const row=Object.fromEntries(new FormData(e.currentTarget));run(()=>write('hk_shipping',{...row,order_id:o.id}))}}>
@@ -1906,7 +1930,6 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
   const reservable = isReservable(card)
   const badges = getCardBadges(card)
   const images = getCardImages(card)
-  const story = getCardStory(card)
   const signals = getCollectionSignals(card)
   const similarCards = (cards || [])
     .filter((candidate) => candidate.id !== card.id && isReservable(candidate))
@@ -1992,57 +2015,12 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
           )}
         </div>
       </section>
-      <Passport card={card}/>
-      <section className="card-story-panel">
-        <div>
-          <span>Collection</span>
-          <h2>Pourquoi cette carte est intéressante</h2>
-          <p>{story.text}</p>
-        </div>
-        {story.facts.length > 0 && (
-          <div className="story-facts">
-            {story.facts.map((fact) => <span key={fact}>{fact}</span>)}
-          </div>
-        )}
-      </section>
-      <section className="card-detail-grid">
-        <article>
-          <h2>Informations</h2>
-          <dl className="spec-grid">
-            <div>
-              <dt>{t.rarity}</dt>
-              <dd>{card.rarity}</dd>
-            </div>
-            <div>
-              <dt>{t.condition}</dt>
-              <dd>{card.condition}</dd>
-            </div>
-            <div>
-              <dt>{t.language}</dt>
-              <dd>{card.language}</dd>
-            </div>
-            <div>
-              <dt>{t.grade}</dt>
-              <dd>{card.grade}</dd>
-            </div>
-            <div>
-              <dt>Date d’ajout</dt>
-              <dd>{card.addedAt ? new Date(card.addedAt).toLocaleDateString('fr-FR') : '-'}</dd>
-            </div>
-            <div>
-              <dt>Tags</dt>
-              <dd>{card.tags || '-'}</dd>
-            </div>
-            <div>
-              <dt>Prix</dt>
-              <dd>{card.negotiable ? 'Négociable' : 'Ferme'}</dd>
-            </div>
-          </dl>
-        </article>
+      <Passport key={card.id} card={card}/>
+      <section className="card-detail-grid pass-description">
         <article>
           <h2>Descriptif</h2>
           <p style={{whiteSpace:'pre-line', overflowWrap:'anywhere'}}>{card.description || 'Contacte le vendeur pour obtenir des précisions sur cette carte.'}</p>
-          <div className="condition-notice"><strong>État : {card.condition || 'À préciser'}</strong><p>{card.flaws || 'Défauts non précisés. Consulte les photos et demande des précisions avant de réserver.'}</p></div>
+          <div className="condition-notice"><strong>État · {passport(card).detail}</strong><p>{card.flaws || 'Défauts non précisés. Consulte les photos et demande des précisions avant de réserver.'}</p></div>
           <p>{site.copy[site.language].paymentNote}</p>
         </article>
       </section>
