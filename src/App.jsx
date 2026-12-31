@@ -1,5 +1,6 @@
 import {readWorkbook} from './workbook'
-import {Club,Compare,Promo,Desk,Assistant,Market,Archive,Reviews,launch,tilt} from './Club'
+import {Club,Compare,Promo,Desk,Assistant,Market,Archive,Reviews} from './Club'
+import {launch,tilt,deal,messagePrefix,restoreCart} from './shop'
 import {guides} from './seo'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -778,13 +779,6 @@ function getCardBadges(card) {
   ))
 }
 
-function deal(lines) {
-  const count=lines.reduce((n,x)=>n+x.qty,0)
-  const cents=lines.reduce((n,x)=>n+Math.round(x.card.price*100)*x.qty,0)
-  const rate=count>=5?10:count>=3?5:0
-  return {rate,total:Math.round(cents*(100-rate)/100)/100}
-}
-
 function Showcase({cards,openCardPage}) {
   const [index,set]=useState(0)
   const [paused,pause]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -852,13 +846,15 @@ function record(k,i=''){
 }
 function savedList(key){const a=loadLocal(key,[]);return Array.isArray(a)?a:[]}
 function Consent({view,selected}){
+ const selectedId=selected?.id
  const [consent,agree]=useState(()=>loadLocal('hk-consent',null))
- useEffect(()=>{if(consent){record('visit');if(view==='cardDetail'&&selected)record('view',selected.id)}},[consent,view,selected?.id])
+ useEffect(()=>{if(consent){record('visit');if(view==='cardDetail'&&selectedId)record('view',selectedId)}},[consent,view,selectedId])
  return ( <div className="hk-privacy"><span>Mesure facultative des visites, des vues et des ajouts aux favoris avec un identifiant renouvelé chaque jour.</span>
- {[true,false].map(v=><button key={String(v)} aria-pressed={consent===v} onClick={()=>{saveLocal('hk-consent',v);agree(v);if(!v)localStorage.removeItem('hk-visitor')}}>{v?'Accepter':'Refuser'}</button>)}</div>)
+ {[true,false].map(v=><button key={String(v)} aria-pressed={consent===v} onClick={()=>{saveLocal('hk-consent',v);agree(v);if(!v){try{localStorage.removeItem('hk-visitor')}catch{/* Storage blocked */}}}}>{v?'Accepter':'Refuser'}</button>)}</div>)
 }
 function Cabinet({cards,openCardPage,navigate,view,count,selected,ready}){
- const [tab,set]=useState(''),[query,search]=useState(''),[watch,change]=useState(()=>savedList('hk-watch'))
+ const selectedId=selected?.id
+ const [tab,set]=useState(''),[query,search]=useState(''),[watch,change]=useState(()=>savedList('hk-watch').filter(w=>typeof w?.q==='string'&&Array.isArray(w.ids)))
 
  const [rev,update]=useState(0)
  const box=useRef()
@@ -866,17 +862,19 @@ function Cabinet({cards,openCardPage,navigate,view,count,selected,ready}){
  useEffect(()=>{if(tab)box.current.showModal();else box.current.close()},[tab])
 
  useEffect(()=>{
-   if(view!=='cardDetail'||!selected||!ready)return
-   saveLocal('hk-seen',[selected.id,...savedList('hk-seen').filter(id=>id!==selected.id)].slice(0,20))
+   if(view!=='cardDetail'||!selectedId||!ready)return
+   saveLocal('hk-seen',[selectedId,...savedList('hk-seen').filter(id=>id!==selectedId)].slice(0,20))
 
- },[view,selected?.id,ready])
+ },[view,selectedId,ready])
  const matches=q=>cards.filter(c=>isReservable(c)&&normalizeSearchText(q).split(' ').every(t=>getCardSearchText(c).includes(t)))
- const arrivals=useMemo(()=>ready?[...new Set(watch.flatMap(w=>matches(w.q).filter(c=>!w.ids.includes(c.id))))]:[],[watch,cards,ready])
+ const arrivals=ready?[...new Set(watch.flatMap(w=>matches(w.q).filter(c=>!w.ids.includes(c.id))))]:[]
  function save(next){change(next);saveLocal('hk-watch',next)}
  useEffect(()=>{
    if(!ready||!cards.length)return
    const live=new Set(cards.filter(isReservable).map(c=>c.id))
-   if(watch.some(w=>w.ids.some(id=>!live.has(id))))save(watch.map(w=>({...w,ids:w.ids.filter(id=>live.has(id))})))
+   if(!watch.some(w=>w.ids.some(id=>!live.has(id))))return
+   const frame=requestAnimationFrame(()=>save(watch.map(w=>({...w,ids:w.ids.filter(id=>live.has(id))}))))
+   return ()=>cancelAnimationFrame(frame)
  },[cards,ready,watch])
  const fav=savedList('kc-favorites')
  const list=tab==='Alertes'?arrivals:(tab==='Souhaits'?fav:savedList('hk-seen')).map(id=>cards.find(c=>c.id===id)).filter(Boolean)
@@ -989,7 +987,7 @@ function Passport({card}) {
   </section>
 }
 
-function Workshop({cards,orders,refresh}){
+function Workshop({cards,orders,refresh,clock}){
  const [db,set]=useState(null),[msg,say]=useState(''),[id,pick]=useState(''),[q,search]=useState(''),[busy,lock]=useState(false)
  async function load(){
    const tables=['hk_costs','hk_shipping','hk_offers','hk_stats']
@@ -1009,7 +1007,7 @@ function Workshop({cards,orders,refresh}){
    const [costs,shipping,offers,stats]=results.map(r=>r.data)
    set({costs:Object.fromEntries(costs.map(r=>[r.card_id,Number(r.cost)])),shipping:Object.fromEntries(shipping.map(r=>[r.order_id,r])),offers,stats})
  }
- useEffect(()=>{load().catch(()=>say('Chargement impossible. Actualise la page.'))},[])
+ useEffect(()=>{void Promise.resolve().then(load).catch(()=>say('Chargement impossible. Actualise la page.'))},[])
  async function run(action){
   lock(true);say('Enregistrement…')
   try{await action();await load();say('Enregistré')}
@@ -1026,7 +1024,7 @@ function Workshop({cards,orders,refresh}){
  const revenue=done.reduce((a,o)=>a+o.total,0)
  const missing=done.filter(o=>!o.lines.length||o.lines.some(l=>costs[l.id]==null))
  const profit=revenue-done.reduce((a,o)=>a+Number(shipping[o.id]?.expenses||0)+o.lines.reduce((s,l)=>s+l.qty*(costs[l.id]||0),0),0)
- const stale=cards.filter(isReservable).map(c=>[c,Math.floor((Date.now()-Date.parse(c.addedAt))/86400000)]).filter(([,n])=>n>=60).sort((a,b)=>b[1]-a[1])
+ const stale=cards.filter(isReservable).map(c=>[c,Math.floor((clock-Date.parse(c.addedAt))/86400000)]).filter(([,n])=>n>=60).sort((a,b)=>b[1]-a[1])
  const lookup=key=>cards.find(c=>c.id===key)?.name||key
  const hits=cards.filter(c=>getCardSearchText(c).includes(normalizeSearchText(q)))
  const card=hits.find(c=>c.id===id)||hits[0]
@@ -1604,9 +1602,9 @@ function CartPanel({
   const lines = cart
     .map((item) => ({ ...item, card: cards.find((card) => card.id === item.id) }))
     .filter((item) => item.card)
-  const discount=deal(lines)
-  const promoWins=checkoutDraft.rate>discount.rate
-  if(promoWins){discount.rate=checkoutDraft.rate;discount.total=Math.round(lines.reduce((sum,l)=>sum+Math.round(l.card.price*100)*l.qty,0)*(100-discount.rate)/100)/100}
+  const discount=deal(lines,checkoutDraft.rate)
+  const promoWins=discount.promoWins
+  const maxMessage=2000-messagePrefix(checkoutDraft.delivery).length
   const subtotal = lines.reduce((sum, item) => sum + item.card.price * item.qty, 0)
 
   return (
@@ -1615,6 +1613,8 @@ function CartPanel({
         <h2>{t.cart}</h2>
         <span>{lines.length} ligne(s)</span>
       </div>
+      {cart.length>20&&<p role="alert">Maximum 20 références par réservation. Retire quelques articles.</p>}
+      {cart.filter(item=>!cards.some(c=>c.id===item.id)).map(item=><p key={item.id} role="alert">Référence absente du catalogue · {item.id} <button type="button" onClick={()=>removeItem(item.id)}>Retirer</button></p>)}
       <div className="cart-lines">
         {lines.length === 0 ? (
           <p className="empty">{site.copy[site.language].emptyCart}</p>
@@ -1624,13 +1624,14 @@ function CartPanel({
               <div>
                 <strong>{item.card.name}</strong>
                 <span>{formatMoney(item.card.price)}</span>
+                {(!isReservable(item.card)||item.qty>item.card.stock)&&<small role="alert">Stock disponible · {isReservable(item.card)?item.card.stock:0}. Ajuste la quantité ou retire la carte.</small>}
               </div>
               <div className="qty">
                 <button type="button" aria-label={`${t.remove} ${item.card.name}`} onClick={() => updateQty(item.id, item.qty - 1)}>
                   <Minus size={14} />
                 </button>
                 <span>{item.qty}</span>
-                <button type="button" aria-label={`${t.add} ${item.card.name}`} disabled={!isReservable(item.card) || item.qty >= item.card.stock} onClick={() => updateQty(item.id, item.qty + 1)}>
+                <button type="button" aria-label={`${t.add} ${item.card.name}`} disabled={!isReservable(item.card) || item.qty >= Math.min(20,item.card.stock)} onClick={() => updateQty(item.id, item.qty + 1)}>
                   <Plus size={14} />
                 </button>
                 <button type="button" onClick={() => removeItem(item.id)} title={t.remove}>
@@ -1677,12 +1678,14 @@ function CartPanel({
           </Field>
           <Field label={t.sellerMessage}>
             <textarea
-              required maxLength={2000}
+              required maxLength={maxMessage}
               value={checkoutDraft.message}
               placeholder={site.copy[site.language].reservationMessagePlaceholder}
               onChange={(event) => setCheckoutDraft({ ...checkoutDraft, message: event.target.value })}
             />
           </Field>
+          {checkoutDraft.message.length>maxMessage&&<p role="alert">Raccourcis ton message de {checkoutDraft.message.length-maxMessage} caractère(s) pour inclure la livraison.</p>}
+          {checkoutDraft.inputCode?.trim()&&!checkoutDraft.coupon&&<small>Vérifie le code ou efface-le avant de réserver.</small>}
           <p className="payment-note">
             <strong>{site.copy[site.language].paymentMode}</strong>
             {site.copy[site.language].paymentNote}
@@ -1694,7 +1697,7 @@ function CartPanel({
               sending || !validCart(cart, cards) ||
               !checkoutDraft.fullName ||
               !checkoutDraft.email ||
-              !checkoutDraft.message
+              !checkoutDraft.message.trim() || checkoutDraft.message.length>maxMessage
             }
           >
             <Send size={18} />
@@ -2792,7 +2795,7 @@ function CardClassificationEditor({ card, onChange }) {
   )
 }
 
-function OrderTable({ orders, updateOrderStatus, updateOrderNote, releaseReservation, t }) {
+function OrderTable({ clock, orders, updateOrderStatus, updateOrderNote, releaseReservation, t }) {
   const [copyMessage, setCopyMessage] = useState('')
   async function copyEmail(email) {
     try { await navigator.clipboard.writeText(email); setCopyMessage('Adresse e-mail copiée.') }
@@ -2849,7 +2852,7 @@ function OrderTable({ orders, updateOrderStatus, updateOrderNote, releaseReserva
                 <span className="reservation-message">{order.message || order.paymentNote || '-'}</span>
                 {order.notificationNote && <small>{order.notificationNote}</small>}
               </td>
-              <td>{['Terminée', 'Annulée', 'Expirée'].includes(normalizeStatus(order.status)) ? 'Clôturée' : order.reservedUntil ? <><time dateTime={order.reservedUntil}>{formatDateTime(order.reservedUntil)}</time>{new Date(order.reservedUntil).getTime() <= Date.now() + 86400000 && <strong className="deadline-warning">À vérifier : échéance proche ou dépassée</strong>}</> : '-'}</td>
+              <td>{['Terminée', 'Annulée', 'Expirée'].includes(normalizeStatus(order.status)) ? 'Clôturée' : order.reservedUntil ? <><time dateTime={order.reservedUntil}>{formatDateTime(order.reservedUntil)}</time>{new Date(order.reservedUntil).getTime() <= clock + 86400000 && <strong className="deadline-warning">À vérifier : échéance proche ou dépassée</strong>}</> : '-'}</td>
               <td>
                 {updateOrderStatus ? (
                   <select
@@ -3090,8 +3093,6 @@ function JapanProposalPage({ token, setView, site }) {
   const [loading, setLoading] = useState(true)
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setRequest(null)
     fetchPrivateJapanRequest(token).then((result) => { if (active) setRequest(result) }).catch(() => { if (active) setRequest(null) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [token])
@@ -3116,9 +3117,10 @@ function JapanProposalPage({ token, setView, site }) {
 function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) {
   const [editingId, setEditingId] = useState(null)
   const [showPreview, setShowPreview] = useState(false)
-  const [draftCards, setDraftCards] = useState(cards)
+  const [edits, setDraftCards] = useState(null)
   const [deletedIds, setDeletedIds] = useState([])
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+  const hasUnsavedChanges = edits !== null
+  const draftCards = edits ?? cards
   const [saveMessage, setSaveMessage] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [uploadCount, setUploadCount] = useState(0)
@@ -3145,7 +3147,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
   const [bulkStatus, setBulkStatus] = useState('')
   const [bulkCategory, setBulkCategory] = useState('')
   const [bulkPrice, setBulkPrice] = useState('')
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState(()=>({
     name: '',
     set: '',
     rarity: '',
@@ -3173,7 +3175,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
     isPromo: false,
     reserved: false,
     negotiable: false,
-  })
+  }))
 
   const visibleDraftCards = useMemo(() => {
     const normalized = productQuery.toLowerCase().trim()
@@ -3197,16 +3199,8 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
       })
   }, [draftCards, productCategory, productQuality, productQuery, productSort, productStatus])
 
-  useEffect(() => {
-    if (!hasUnsavedChanges) {
-      setDraftCards(cards)
-      setDeletedIds([])
-    }
-  }, [cards, hasUnsavedChanges])
-
   function markEdited(nextCards) {
-    setDraftCards(nextCards)
-    setHasUnsavedChanges(true)
+    setDraftCards(previous => typeof nextCards === 'function' ? nextCards(previous ?? cards) : nextCards)
     setSaveMessage('')
   }
 
@@ -3214,6 +3208,9 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
     const numeric = ['price', 'stock'].includes(field)
     markEdited((currentCards) => currentCards.map((card) => {
       if (card.id !== id) return card
+      if (field === 'reserved') {
+        return {...card,reserved:value,status:value?'reserved':'available',reservedUntil:value?card.reservedUntil:''}
+      }
       if (field === 'imageUrls') {
         return { ...card, imageUrls: value, imageUrl: value[0] || '' }
       }
@@ -3272,6 +3269,9 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
 
   async function saveProducts() {
     if (isSaving || uploadCount) return
+    if(draftCards.some(c=>!c.name?.trim()||!Number.isInteger(Number(c.stock))||Number(c.stock)<0||!Number.isFinite(Number(c.price))||Number(c.price)<0)){
+      setSaveMessage('Vérifie les noms, prix et quantités avant la sauvegarde.');return
+    }
     setIsSaving(true)
     setSaveMessage('')
 
@@ -3304,21 +3304,19 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
       setSaveMessage('Produits enregistrés, mais certaines suppressions ont été refusées. Les cartes liées à une réservation doivent être conservées.')
       return
     }
-    setDraftCards((result.cards || cardsToSave).filter((card) => !deletedIds.includes(card.id)))
+    setDraftCards(null)
 
     setIsSaving(false)
     setDeletedIds([])
-    setHasUnsavedChanges(false)
     setSaveMessage('Produits sauvegardés.')
   }
 
   async function cancelProductChanges() {
     if (hasUnsavedChanges && !window.confirm('Abandonner les modifications et recharger le catalogue ?')) return
     try { await reloadCards() } catch (error) { setSaveMessage(`Actualisation impossible : ${error.message}`); return }
-    setDraftCards(cards)
+    setDraftCards(null)
     setDeletedIds([])
     setSelectedProductIds([])
-    setHasUnsavedChanges(false)
     setSaveMessage('')
   }
 
@@ -3433,8 +3431,8 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
             condition: normalized.etat || normalized.condition || '',
             language: normalized.langue || normalized.language || 'Japonais',
             grade: normalized.grade || 'Raw',
-            price: Number((normalized.prix || normalized.price || '0').replace(',', '.')) || 0,
-            stock: Number(normalized.stock || 1) || 1,
+            price: Number((normalized.prix || normalized.price || '0').replace(',', '.')),
+            stock: Number(normalized.stock || 1),
             status: normalized.statut || normalized.status || 'available',
             description: normalized.description || '',
             flaws: normalized.defauts || normalized.flaws || '',
@@ -3458,6 +3456,9 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
           setSaveMessage('Aucune ligne exploitable dans le CSV. La colonne nom est obligatoire.')
           return
         }
+        if(imported.some(c=>!Number.isInteger(c.stock)||c.stock<0||!Number.isFinite(c.price)||c.price<0)){
+          setSaveMessage('Import annulé. Vérifie les colonnes prix et stock.');return
+        }
         const ids=[...imported,...draftCards].map(c=>c.id)
         if(new Set(ids).size!==ids.length){setSaveMessage('Identifiant en double. Vérifie la colonne id.');return}
         markEdited([...imported, ...draftCards])
@@ -3467,7 +3468,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
   }
 
   return (
-    <section className="admin-panel">
+    <section className="admin-panel" inert={isSaving} aria-busy={isSaving}>
       <div className="panel-title admin-panel-title">
         <h2>Produits</h2>
         <span>Modifie toutes les informations visibles sur les cartes.</span>
@@ -3785,7 +3786,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
                 />
               </Field>
               <Field label="Statut">
-                <select value={getCardStatus(card)} onChange={(event) => {
+                <select value={card.status||getCardStatus(card)} onChange={(event) => {
                   const status = event.target.value
                   markEdited(draftCards.map((item) =>
                     item.id === card.id
@@ -3812,7 +3813,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
               <Field label="Réservée">
                 <input
                   type="checkbox"
-                  checked={Boolean(card.reserved)}
+                  checked={card.status==='reserved'} disabled={card.status==='sold'}
                   onChange={(event) => updateCard(card.id, 'reserved', event.target.checked)}
                 />
               </Field>
@@ -4046,7 +4047,7 @@ function AdminView({
   const [orderQuery, setOrderQuery] = useState('')
   const [orderStatusFilter, setOrderStatusFilter] = useState('Tous')
   const [orderGroup, setOrderGroup] = useState('all')
-  const [clock, setClock] = useState(Date.now())
+  const [clock, setClock] = useState(Date.now)
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 60000); return () => clearInterval(timer) }, [])
   const orderMatchesGroup = (order, group) => {
     const status = normalizeStatus(order.status)
@@ -4153,7 +4154,7 @@ function AdminView({
                 <StatCard icon={FileText} label={t.sellRequests} value={sellRequests.length} tone="gold" />
                 <StatCard icon={BarChart3} label={t.lowStock} value={lowStock} tone="ink" />
               </section>
-              <Desk cards={cards}/><Workshop cards={cards} orders={orders} refresh={refreshAdminData}/>
+              <Desk cards={cards}/><Workshop clock={clock} cards={cards} orders={orders} refresh={refreshAdminData}/>
               <section className="admin-panel recent-reservations">
                 <div className="panel-title admin-panel-title"><h2>Réservations récentes</h2><span>Les cinq dernières demandes reçues.</span></div>
                 {orders.slice(0, 5).map((order) => <div key={order.id}><strong>{order.id} · {order.customer}</strong><span>{formatMoney(order.total)} · {normalizeStatus(order.status)}</span></div>)}
@@ -4226,7 +4227,7 @@ function AdminView({
                   </select>
                 </label>
               </div>
-              <OrderTable
+              <OrderTable clock={clock}
                 orders={filteredOrders}
                 updateOrderStatus={updateOrderStatus}
                 updateOrderNote={updateOrderNote}
@@ -4276,7 +4277,7 @@ function Toast({ toast }) {
 }
 
 function App() {
-  const [cards, setCards] = useState(() => withoutPrivateCardNotes(loadLocal('kc-cards', [])))
+  const [cards, setCards] = useState(() => withoutPrivateCardNotes(loadLocal('kc-cards', [])).filter(c=>typeof c.name==='string'&&typeof c.id==='string'))
   const [orders, setOrders] = useState([])
   const [receipts, setReceipts] = useState(() => {
     const saved = loadLocal('hk-receipts', [])
@@ -4292,7 +4293,7 @@ function App() {
   const [stockAlerts, setStockAlerts] = useState([])
   const [japanPrivateToken, setJapanPrivateToken] = useState('')
   const [site, setSite] = useState(() => mergeSite(loadLocal('kc-site', starterSite)))
-  const [cart, setCart] = useState(() => { const saved = loadLocal('kc-cart', []); return Array.isArray(saved) ? saved.filter((line) => line && typeof line.id === 'string' && Number.isInteger(line.qty) && line.qty > 0) : [] })
+  const [cart, setCart] = useState(()=>restoreCart(loadLocal('kc-cart',[])))
   const [checkoutDraft, setCheckoutDraft] = useState(defaultCheckout)
   const [sellDraft, setSellDraft] = useState(defaultSellRequest)
   const [japanDraft, setJapanDraft] = useState(defaultJapanRequest)
@@ -4327,7 +4328,7 @@ function App() {
     const canonical = view === 'cardDetail' && selected
       ? `${origin}${getCardPath(selected)}`
       : view === 'japanProposal'
-        ? `${origin}/recherche-japon/${japanPrivateToken}`
+        ? `${origin}/recherche-japon`
         : `${origin}${getViewPath(view)}`
     const title = pageSeo.title
     const description = compact(pageSeo.description)
@@ -4363,7 +4364,7 @@ function App() {
     setMetaTag('meta[name="twitter:description"]', {name:'twitter:description',content:description})
 
     setStructuredData(structuredData)
-  }, [cards, catalogState, japanPrivateToken, selected, site, t, view])
+  }, [cards, catalogState, selected, site, t, view])
 
   useEffect(() => {
     let active = true
@@ -4671,10 +4672,11 @@ function App() {
   function addToCart(id) {
     const card = cards.find((item) => item.id === id)
     const existing = cart.find((item) => item.id === id)
-    if (!card || !isReservable(card) || existing?.qty >= card.stock) {
+    if (!card || !isReservable(card) || existing?.qty >= Math.min(20,card.stock)) {
       flash(t.lowStockWarning)
       return
     }
+    if (!existing && cart.length >= 20) { flash("Maximum 20 références par réservation."); return }
     const next = existing
       ? cart.map((item) => (item.id === id ? { ...item, qty: item.qty + 1 } : item))
       : [...cart, { id, qty: 1 }]
@@ -4743,7 +4745,7 @@ function App() {
     const card = cards.find((item) => item.id === id)
     const next = cart
       .map((item) =>
-        item.id === id ? { ...item, qty: Math.max(0, Math.min(qty, card?.stock ?? 0)) } : item,
+        item.id === id ? { ...item, qty: Math.max(0, Math.min(20, qty, card?.stock ?? 0)) } : item,
       )
       .filter((item) => item.qty > 0)
     setCart(next)
@@ -4814,7 +4816,8 @@ function App() {
   async function checkout(event) {
     event.preventDefault()
     if (submitLock.current) return
-    if (!validCustomer(checkoutDraft) || !checkoutDraft.message.trim() || checkoutDraft.message.length > 2000) { flash(site.language === 'fr' ? 'Vérifie tes coordonnées et ton message.' : 'Check your contact details and message.'); return }
+    if (!validCustomer(checkoutDraft) || !checkoutDraft.message.trim() || checkoutDraft.message.length + messagePrefix(checkoutDraft.delivery).length > 2000) { flash(site.language === 'fr' ? 'Vérifie tes coordonnées et ton message.' : 'Check your contact details and message.'); return }
+    if (checkoutDraft.inputCode?.trim() && !checkoutDraft.coupon) { flash('Vérifie le code promo ou efface-le avant de réserver.'); return }
     if (catalogState !== 'ready' || !validCart(cart, cards)) { flash(t.lowStockWarning); return }
     submitLock.current = true
     setSending(true)
@@ -4824,7 +4827,7 @@ function App() {
         .filter((item) => item.card)
       if (!lines.length) return
 
-      const subtotal = deal(lines).total
+      const subtotal = deal(lines,checkoutDraft.rate).total
       const cartItems = lines.map((item) => ({
         id: item.card.id,
         name: item.card.name,
@@ -4844,7 +4847,7 @@ function App() {
         customer: checkoutDraft.fullName,
         email: checkoutDraft.email,
         phone: checkoutDraft.phone,
-        message: [checkoutDraft.delivery&&'Livraison souhaitée · '+checkoutDraft.delivery,checkoutDraft.message].filter(Boolean).join('\n'),
+        message: messagePrefix(checkoutDraft.delivery)+checkoutDraft.message,
         coupon:checkoutDraft.coupon,
         lines: cartItems,
         total: subtotal,
@@ -5009,7 +5012,7 @@ function App() {
         />
       )}
       {view === 'cardDetail' && (
-        <CardDetailPage
+        <CardDetailPage key={selected?.id}
           card={selected}
           cards={cards}
           addToCart={addToCart}
@@ -5156,7 +5159,7 @@ function App() {
           t={t}
         />
       )}
-      {view === 'japanProposal' && <JapanProposalPage token={japanPrivateToken} setView={navigate} site={site} />}
+      {view === 'japanProposal' && <JapanProposalPage key={japanPrivateToken} token={japanPrivateToken} setView={navigate} site={site} />}
       {view === 'about' && <InfoPage type="about" site={site} t={t} />}
       {view === 'contact' && <InfoPage type="contact" site={site} t={t} />}
       {view === 'legal' && <InfoPage type="legal" site={site} t={t} />}

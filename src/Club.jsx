@@ -3,19 +3,11 @@ import {supabase as db} from './api'
 import {cardPath} from './seo'
 import './Club.css'
 const eur=n=>Number(n).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})
-const emit=(type,detail)=>window.dispatchEvent(new CustomEvent('kira:'+type,{detail}))
+import {emit,launch} from './shop'
 const toggle=(a,id)=>a.includes(id)?a.filter(x=>x!==id):[...a,id]
-export const launch=id=>emit('open',id)
+
 export function Compare({card}){
  return <button className="kc-link" type="button" onClick={()=>emit('compare',card.id)}>⇄ Comparer</button>
-}
-export function tilt(e){
- const el=e.currentTarget
- if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
- if(e.type!=='pointermove'){el.style.removeProperty('transform');el.style.removeProperty('--glow');return}
- const r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height
- el.style.transform='perspective(850px) rotateY('+((x-.5)*12)+'deg) rotateX('+((.5-y)*10)+'deg)'
- el.style.setProperty('--glow',x*100+'% '+y*100+'%')
 }
 function Member({user,cards,id,cart}){
  const [profile,set]=useState(null),[info,data]=useState({}),[msg,say]=useState(''),[busy,lock]=useState(false),[search,find]=useState('')
@@ -29,13 +21,13 @@ function Member({user,cards,id,cart}){
  lock(true)
  const row={...profile,...change,changed:new Date().toISOString()}
  row.basket=row.reminder?cart.map(x=>x.id):[]
- const {error}=await db.from('hk_club').upsert(row)
+ const {error}=await db.from('hk_club').upsert(row).select('member').single()
  if(!error)set(row)
  say(error?'Échec de la sauvegarde.':'Enregistré');lock(false)
  }
  const lookup=x=>cards.find(c=>c.id===x)
  const completed=(info.orders||[]).filter(o=>o.status==='Terminée')
- const focus=lookup(search||id)||cards[0]
+ const focus=lookup(search)||lookup(id)||cards[0]
  const p=profile
  return <><p>{user.email} <button onClick={async()=>{await db.auth.signOut();location.reload()}}>Déconnexion</button></p>
  <output>{msg}</output>
@@ -95,23 +87,34 @@ export function Club({cards,cart}){
  {[c.passport?.edition||c.set,c.passport?.number,c.passport?.year,c.language,c.grade,c.condition,c.flaws,c.passport?.artist].filter(Boolean).map((v,j)=><p key={j}>{v}</p>)}</>}</div>})}</div></>:mode==='club'?<><h2>Club HoloKira</h2>{user?<Member key={user.id} user={user} cards={cards} id={focus} cart={cart}/>:<Login/>}</>:null}</dialog>
 }
 export function Promo({draft,set}){
- const [code,type]=useState(draft.coupon||''),[msg,say]=useState('')
+ const [msg,say]=useState('')
+ const code=draft.inputCode||''
+ const sequence=useRef(0)
+ useEffect(()=>()=>{sequence.current++},[])
+ async function verify(){
+   const request=++sequence.current
+   say('Vérification…')
+   const {data,error}=await db.rpc('hk_rate',{token:code})
+   if(request!==sequence.current)return
+   say(error?'Service indisponible':data?'Meilleure remise retenue, sans cumul.':'Code non valide')
+   set(prev=>prev.inputCode===code?{...prev,coupon:data?code.trim():'',rate:data||0}:prev)
+ }
  return <div className="kc"><label>Livraison souhaitée
  <select value={draft.delivery||''} onChange={e=>set({...draft,delivery:e.target.value})}><option value="">À convenir</option><option>Mondial Relay</option><option>Colissimo</option></select></label>
  <small>Disponibilité, point relais et frais à confirmer avec HoloKira après réservation.</small>
- <input placeholder="Code promo" maxLength={30} value={code} onChange={e=>{type(e.target.value.toUpperCase());say('');set({...draft,coupon:'',rate:0})}}/>
- <button type="button" disabled={!code.trim()} onClick={async()=>{const {data,error}=await db.rpc('hk_rate',{token:code});say(error?'Service indisponible':data?'Meilleure remise retenue, sans cumul.':'Code non valide');if(data)set(prev=>({...prev,coupon:code.trim(),rate:data}))}}>Vérifier le code</button><small>{msg}</small></div>
+ <input placeholder="Code promo" maxLength={30} value={code} onChange={e=>{sequence.current++;say('');set({...draft,inputCode:e.target.value.toUpperCase(),coupon:'',rate:0})}}/>
+ <button type="button" disabled={!code.trim()} onClick={verify}>Vérifier le code</button><small>{msg}</small></div>
 }
 export function Market({card}){
- const [sales,put]=useState(null)
+ const [sales,put]=useState(null),[now]=useState(Date.now)
  useEffect(()=>{let on=true;db?.from('hk_sales').select('*').eq('card_id',card.id).order('day').then(r=>{if(on)put(r.data)});return()=>{on=false}},[card.id])
- const recent=sales?.filter(r=>Date.parse(r.day)>Date.now()-90*86400000)||[]
+ const recent=sales?.filter(r=>Date.parse(r.day)>now-90*86400000)||[]
  const last=sales?.at(-1),max=Math.max(...recent.map(r=>Number(r.price)),Number(card.price),1)
  return <section className="kc kc-paper"><Compare card={card}/> <button onClick={()=>launch(card.id)}>Mon album</button>
  <details><summary>Ventes comparables · 90 jours ({recent.length})</summary>
  {last?<><p>Dernière vente saisie · {eur(last.price)} le {last.day} · {last.condition} · <a target="_blank" rel="noreferrer" href={last.source}>Source</a></p>
  <p>Écart avec le prix boutique · {eur(card.price-last.price)}</p>
- {recent.length>0&&<svg viewBox="0 0 300 92" role="img" aria-label="Ventes sur 90 jours et prix boutique en pointillés"><path d={'M0 '+(86-card.price/max*80)+' h300'} stroke="currentColor" strokeDasharray="4 4"/>{recent.map(r=><circle key={r.id} cx={295-(Date.now()-Date.parse(r.day))/86400000*3.2} cy={86-r.price/max*80} r="4" fill="var(--red)"/>)}</svg>}
+ {recent.length>0&&<svg viewBox="0 0 300 92" role="img" aria-label="Ventes sur 90 jours et prix boutique en pointillés"><path d={'M0 '+(86-card.price/max*80)+' h300'} stroke="currentColor" strokeDasharray="4 4"/>{recent.map(r=><circle key={r.id} cx={295-(now-Date.parse(r.day))/86400000*3.2} cy={86-r.price/max*80} r="4" fill="var(--red)"/>)}</svg>}
  {recent.map(r=><a target="_blank" rel="noreferrer" href={r.source} key={r.id}>{r.day} · {r.condition} · {eur(r.price)}</a>)}</>:<p>{sales?'Aucune vente documentée pour cette référence.':'Données indisponibles.'}</p>}</details></section>
 }
 export function Reviews(){
@@ -126,7 +129,7 @@ export function Desk({cards}){
  if(rows.some(r=>r.error))return say('Données indisponibles')
  set({reviews:rows[0].data,codes:rows[1].data,sales:rows[2].data})
  }
- useEffect(()=>{if(db)load()},[])
+ useEffect(()=>{if(db)void Promise.resolve().then(load)},[])
  async function run(q){const {error}=await q;say(error?'Enregistrement refusé. Vérifie les valeurs et les doublons.':'Enregistré');if(!error)load()}
  function send(t,e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));if(f.code)f.code=f.code.trim().toUpperCase();run(db.from(t).insert(f))}
  return <section className="kc kc-paper"><h3>Club · Gestion commerciale</h3><output>{msg}</output>

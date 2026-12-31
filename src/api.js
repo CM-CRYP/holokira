@@ -203,8 +203,10 @@ export async function signOutAdmin() {
 export function onAdminAuthStateChange(callback) {
   if (!supabase) return () => {}
 
+  let previousUser
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    if (!session) callback(null)
+    if (!session || (previousUser && previousUser !== session.user.id)) callback(null)
+    previousUser = session?.user?.id
   })
 
   return () => data.subscription.unsubscribe()
@@ -246,7 +248,7 @@ export async function syncCards(cards, originalCards = []) {
       private_note: card.privateNote || '',
     })),
   })
-  return { saved: !error, error, cards: error ? undefined : (data || []).map((row) => ({ ...fromCardRow(row), privateNote: row.private_note || '' })) }
+  return { saved: !error, error, cards: error ? undefined : (data || []).map((row) => ({ ...fromCardRow(row), passport: original.get(row.id)?.passport || null, privateNote: row.private_note || '' })) }
 }
 
 export async function fetchSiteSettings() {
