@@ -1,4 +1,13 @@
+export const guides={
+ archive:['/encyclopedie-cartes-pokemon','Encyclopédie des cartes · Illustrateurs, éditions et raretés'],
+ rareJP:['/cartes-japonaises-rares','Cartes Pokémon japonaises rares'],
+ mcdo:['/pokemon-mcdonalds','Promotions Pokémon McDonald’s'],
+ japan96:['/pokemon-japon-1996','Cartes Pokémon japonaises de 1996'],
+ psa10:['/pokemon-psa-10','Cartes Pokémon PSA 10'],
+ arita:['/mitsuhiro-arita','Illustrations de Mitsuhiro Arita']
+}
 export const publicRoutes = {
+  ...Object.fromEntries(Object.entries(guides).map(([v,g])=>[v,g[0]])),
   home: '/', shop: '/boutique', cards: '/cartes-pokemon', arrivals: '/arrivages',
   highlights: '/pepites', japanese: '/cartes-pokemon-japonaises', graded: '/cartes-pokemon-gradees',
   vintageJapanese: '/cartes-pokemon-japonaises-vintage',
@@ -9,6 +18,7 @@ export const publicRoutes = {
   contact: '/contact', legal: '/mentions-legales', admin: '/admin',
 }
 const titles = {
+  ...Object.fromEntries(Object.entries(guides).map(([v,g])=>[v,g[1]])),
   home: 'Cartes Pokémon japonaises, vintage et rares', shop: 'Boutique de cartes Pokémon',
   cards: 'Toutes les cartes Pokémon', arrivals: 'Nouveaux arrivages de cartes Pokémon', highlights: 'Pépites Pokémon',
   japanese: 'Cartes Pokémon japonaises', graded: 'Cartes Pokémon gradées',
@@ -87,6 +97,11 @@ export function collectionCards(view, cards) {
     const text = normalized([card.name,card.card_set,card.set,card.description,card.rarity,card.tags,card.badge].join(' '))
     const japanese = card.is_japanese || card.isJapanese || /jp|japonais|japanese/i.test(card.language)
     const vintage = card.is_vintage || card.isVintage || /base set|fossil|jungle|neo|premium file|expansion sheet|vending|old back|carddass|topsun|southern islands|gym|rocket|e-series|ex era|delta|archive|vault|vintage|ancienne/.test(text)
+    if(view==='rareJP')return japanese&&/\b(rare|sr|ur|sar|hr|rr|ar)\b/.test(normalized([card.passport?.rarity,card.rarity].join(' ')))
+    if(view==='mcdo')return /mc\s?do|mcdonald/.test(text)
+    if(view==='psa10')return /psa\s*10\b/i.test([card.name,card.grade].join(' '))
+    if(view==='arita')return card.passport?/arita/i.test(card.passport.artist):["vinted-11289198024","vinted-9356795448","vinted-10354810478","vinted-10896733103","vinted-10896838333","vinted-11278071839","vinted-9436115356","vinted-9431300853","vinted-8644533778","vinted-9139600507","vinted-9955509398","vinted-9659300786","vinted-9606844272","vinted-9245727722","vinted-10689830300","vinted-9659255760"].includes(card.id)||text.includes('arita')
+    if(view==='japan96')return japanese&&(card.passport?card.passport.year==='1996':["vinted-11289198024","vinted-9356795448","vinted-10689830300","vinted-10981334411"].includes(card.id)||text.includes('1996'))
     if (view === 'japanese') return japanese
     if (view === 'graded') return card.is_graded || card.isGraded || (card.grade && card.grade.toLowerCase() !== 'raw')
     if (view === 'seoVintage' || view === 'vintageJapanese') return japanese && vintage

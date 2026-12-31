@@ -1,0 +1,31 @@
+.kc{color:var(--ink);font:500 15px/1.5 var(--ui);min-width:0;overflow-wrap:anywhere}
+dialog.kc{box-sizing:border-box;background:var(--paper);width:min(720px,94vw);max-height:88dvh;border:1px solid var(--line);border-radius:24px;padding:clamp(14px,4vw,36px);box-shadow:0 24px 90px #0005}
+dialog.kc::backdrop{background:#0d1524aa;backdrop-filter:blur(8px)}
+.kc h2,.kc h3{margin:12px 0;letter-spacing:-.04em}
+.kc-paper{padding:clamp(14px,3vw,30px);margin:18px auto;background:var(--surface);border:1px solid var(--line);border-radius:18px;max-width:1100px;width:100%;grid-column:1/-1}
+.kc summary{cursor:pointer;padding:14px 0;font-weight:650}
+.kc details{border-top:1px solid var(--line);margin-top:12px}
+.kc button,.app-shell .kc-link,.app-shell .hk-shelf button.kc-link{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:var(--ink);color:var(--paper);font:650 13px var(--ui);padding:11px 15px;border-radius:22px;border:0;margin:4px 3px}
+.app-shell .product-card>.kc-link{padding:7px;background:transparent;color:var(--muted);margin:0}
+.kc button:hover,.kc button[aria-pressed=true],.app-shell .kc-link:hover{background:#b22330;color:white}
+.kc button:disabled{opacity:.5}
+.kc .kc-x{float:right}
+.kc :is(input:not([type=checkbox]),textarea,select){display:block;font:inherit;width:100%;min-width:0;max-width:100%;margin:8px 0;border-radius:10px;padding:10px;border:1px solid var(--line);background:var(--paper);color:inherit}
+.kc :is(label,small,a,output){display:block;color:inherit;margin:7px 0}
+.kc output{font-weight:bold}
+.kc-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;clear:both}
+.kc-pair img{display:block;width:100%;height:min(32vh,320px);object-fit:contain;background:#11141b;border-radius:15px;margin-bottom:12px}
+.kc-strip{display:flex;align-items:center;font-size:10px;gap:3px;overflow:auto;text-align:center}
+.kc-strip b{width:100px;flex-shrink:0}
+.kc-strip a{flex:1;min-width:40px;margin:0}
+.kc-strip img{display:block;width:100%;height:72px;object-fit:contain}
+.app-shell .brand-mark:has(svg){background:#b21c32;border-radius:33% 33% 33% 8%;color:#fff3dc}
+.app-shell .home-hero{position:relative;isolation:isolate;min-height:auto;padding:clamp(12px,3vw,42px) 0}
+.app-shell .home-copy{position:relative;isolation:isolate}
+.app-shell .home-copy:before{content:'';position:absolute;z-index:-1;right:4%;top:6%;width:clamp(100px,19vw,300px);aspect-ratio:1;border-radius:50%;background:repeating-linear-gradient(175deg,#ce2d39 0 8px,transparent 9px 10px);opacity:.12}
+.app-shell .home-copy h1{font:650 clamp(38px,5.3vw,88px)/1.01 var(--display);letter-spacing:-.062em;text-wrap:balance}
+.app-shell .hk-stage{background:radial-gradient(ellipse at 60% 32%,#344568,transparent 64%),linear-gradient(145deg,#17263e,#080e1a);box-shadow:0 26px 56px -28px #08183180}
+.hk-film{transition:transform .18s ease-out}
+.hk-film:before{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(circle at var(--glow,-100% -100%),#c1fff94d,transparent 38%);mix-blend-mode:screen}
+@media(max-width:600px){.app-shell .hk-shelf button.kc-link{font-size:12px;padding:7px 12px}.kc-pair{gap:7px;font-size:13px}.kc-pair select{font-size:12px}}
+@media(max-width:760px){.app-shell .hk-shelf button:nth-child(2){display:none}.app-shell .hk-shelf button:nth-child(3){display:inline-flex}}

@@ -1,3 +1,6 @@
+import {readWorkbook} from './workbook'
+import {Club,Compare,Promo,Desk,Assistant,Market,Archive,Reviews,launch,tilt} from './Club'
+import {guides} from './seo'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -812,7 +815,7 @@ function Film({card,onSelect}) {
   const touch=useRef(null)
   const photos=getCardImages(card),n=photos.length,i=pos%n||0
   function move(d){set((i+d+n)%n)}
-  return <div className="hk-film" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{
+  return <div className="hk-film" onPointerMove={tilt} onPointerLeave={tilt} onPointerCancel={tilt} onPointerUp={tilt} onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{
     const d=e.changedTouches[0].clientX-touch.current
     if(n>1&&Math.abs(d)>48)move(d>0?-1:1)
   }}>
@@ -885,7 +888,7 @@ function Cabinet({cards,openCardPage,navigate,view,count,selected,ready}){
  <button onClick={()=>set('Alertes')}><Bell/>Alertes {arrivals.length||''}</button>
  <button onClick={cart}><ShoppingBag/>Panier {count||''}</button>
  </nav>
- <div className="hk-shelf"><button onClick={()=>set('Souhaits')}><Heart size={16}/> Mes souhaits ({fav.length})</button>
+ <div className="hk-shelf"><button className="kc-link" onClick={()=>launch()}>Mon compte</button><button onClick={()=>set('Souhaits')}><Heart size={16}/> Mes souhaits ({fav.length})</button>
  <button onClick={()=>set('Historique')}>Vues récemment</button><button onClick={()=>set('Alertes')}><Bell size={16}/> {arrivals.length?arrivals.length+' nouveautés':'Mes alertes'}</button></div>
  <dialog ref={box} className="hk-box" onClose={()=>set('')}>
  <button className="hk-close" onClick={()=>set('')}>Fermer ×</button><h2>Ma collection</h2>
@@ -1056,7 +1059,8 @@ function Workshop({cards,orders,refresh}){
  <label><input name="exclusive" type="checkbox" defaultChecked={p.exclusive}/> Exclusivité</label>
  <button disabled={busy}>Publier le passeport</button></form><Passport key={card.id} card={card}/></div>:'Aucun résultat'}</details>
  <details><summary>Offres reçues · {offers.length}</summary>{offers.map(o=><div key={o.id}><p>{lookup(o.card_id)} · {formatMoney(o.amount)} · {formatDateTime(o.created_at)} · <a href={'mailto:'+encodeURIComponent(o.email)}>{o.email}</a></p>
- <select aria-label="État de l’offre" value={o.stage} disabled={busy} onChange={e=>{const stage=e.target.value;run(()=>write('hk_offers',{...o,stage}))}}>{['Nouvelle','En discussion','Acceptée','Refusée'].map(x=><option key={x}>{x}</option>)}</select></div>)}<p>Le statut sert au suivi interne. Réponds au client pour confirmer le prix et la vente.</p></details>
+ <form onSubmit={e=>{e.preventDefault();const counter=Number(e.target.elements.price.value);run(()=>write('hk_offers',{...o,counter,stage:'En discussion'}))}}><input aria-label="Contre-offre" name="price" type="number" step=".01" min=".01" defaultValue={o.counter||''} required/><button disabled={busy}>Enregistrer la contre-offre</button></form>
+ <select aria-label="État de l’offre" value={o.stage} disabled={busy} onChange={e=>{const stage=e.target.value;run(()=>write('hk_offers',{...o,stage}))}}>{['Nouvelle','En discussion','Acceptée','Refusée'].map(x=><option key={x}>{x}</option>)}</select></div>)}<p>Les membres voient le suivi dans leur compte. Pour les invités, réponds par e-mail. Réponds au client pour confirmer le prix et la vente.</p></details>
  <details><summary>Commandes et expéditions · {orders.length}</summary>{orders.map(o=><form key={o.id} onSubmit={e=>{e.preventDefault();const row=Object.fromEntries(new FormData(e.currentTarget));run(()=>write('hk_shipping',{...row,order_id:o.id}))}}>
  <strong>{o.id} · {o.customer} · {o.status} · {formatMoney(o.total)}</strong>
  <select name="stage" aria-label="Expédition" defaultValue={shipping[o.id]?.stage}>{['En attente','À préparer','Expédiée','Livrée','Retour','Annulée'].map(s=><option key={s}>{s}</option>)}</select>
@@ -1180,7 +1184,7 @@ function Header({ view, setView, cartCount, site, setLanguage, toggleColorMode }
       }
     }}>
       <AppLink href={getViewPath('home')} className="brand" type="button" onClick={() => { setMenuOpen(false); setView('home') }}>
-        <span className="brand-mark">{site.brandMark}</span>
+        <span className="brand-mark"><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true"><path stroke="currentColor" strokeWidth="2.8" fill="none" d="M7 7v22M17 7v22M7 18h10l10-11M17 18l11 11"/><path fill="currentColor" d="M28 13l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5Z"/></svg></span>
         <span>{site.brandName}</span>
       </AppLink>
       <button ref={menuButton} type="button" className="hk-menu" aria-expanded={menuOpen} aria-controls="hk-nav" onClick={() => setMenuOpen(!menuOpen)}>
@@ -1232,7 +1236,7 @@ function HomeView({ cards, openCardPage, setView, site, t }) {
     <main className="home-page">
       <section className="home-hero">
         <div className="home-copy">
-          <span>{copy.homeEyebrow}</span>
+          <span>日本　 /　 {copy.homeEyebrow}</span>
           <h1>{copy.homeTitle}</h1>
           <p>{copy.homeIntro}</p>
           <div className="home-actions">
@@ -1248,7 +1252,7 @@ function HomeView({ cards, openCardPage, setView, site, t }) {
         </div>
         <Showcase cards={showcase} openCardPage={openCardPage} site={site} />
       </section>
-      <section className="home-focus">
+      <Reviews/><section className="home-focus">
         <div>
           <span>{site.language === 'fr' ? 'Sp\u00e9cialit\u00e9 HoloKira' : 'HoloKira specialty'}</span>
           <h2>{site.language === 'fr' ? 'Cartes Pok\u00e9mon japonaises vintage, photos r\u00e9elles' : 'Vintage Japanese Pokemon cards, real photos'}</h2>
@@ -1297,7 +1301,7 @@ function ProductCard({ card, selected, onSelect, onAdd, onShare, t }) {
 
   return (
     <article className={`${selected ? 'product-card selected' : 'product-card'} ${unavailable ? 'reserved' : ''}`}>
-      <Film card={card} onSelect={onSelect}/>
+      <Film card={card} onSelect={onSelect}/><Compare card={card}/>
       <AppLink href={getCardPath(card)} className="product-open" type="button" onClick={() => onSelect(card)}>
         <span className="badge-row" aria-hidden={badges.length === 0}>
           {badges.map((badge) => <span className="card-badge" key={badge}>{badge}</span>)}
@@ -1601,6 +1605,8 @@ function CartPanel({
     .map((item) => ({ ...item, card: cards.find((card) => card.id === item.id) }))
     .filter((item) => item.card)
   const discount=deal(lines)
+  const promoWins=checkoutDraft.rate>discount.rate
+  if(promoWins){discount.rate=checkoutDraft.rate;discount.total=Math.round(lines.reduce((sum,l)=>sum+Math.round(l.card.price*100)*l.qty,0)*(100-discount.rate)/100)/100}
   const subtotal = lines.reduce((sum, item) => sum + item.card.price * item.qty, 0)
 
   return (
@@ -1635,10 +1641,10 @@ function CartPanel({
           ))
         )}
       </div>
-      <div className="totals">
+      {lines.length>0&&<Promo draft={checkoutDraft} set={setCheckoutDraft}/>}<div className="totals">
         <span>{t.subtotal} <b>{formatMoney(subtotal)}</b></span>
         <small>−5 % dès 3 articles · −10 % dès 5, hors livraison</small>
-        {discount.rate>0&&<span>Remise lot ({discount.rate} %) <b>−{formatMoney(subtotal-discount.total)}</b></span>}
+        {discount.rate>0&&<span>{promoWins?'Code promo':'Remise lot'} ({discount.rate} %) <b>−{formatMoney(subtotal-discount.total)}</b></span>}
         <strong>{t.total} {formatMoney(discount.total)}</strong>
       </div>
       {lines.length > 0 && (
@@ -2015,7 +2021,7 @@ function CardDetailPage({ card, cards, addToCart, setView, site, t, copyCardLink
           )}
         </div>
       </section>
-      <Passport key={card.id} card={card}/>
+      <Passport key={card.id} card={card}/><Market key={"market"+card.id} card={card}/>
       <section className="card-detail-grid pass-description">
         <article>
           <h2>Descriptif</h2>
@@ -2483,6 +2489,7 @@ function JapanSourcingPage({ draft, setDraft, submitRequest, site, t, sending })
           <Field label={isFr ? 'État et critères souhaités' : 'Condition and criteria'}>
             <TextInput value={draft.condition} onChange={(value) => setDraft({ ...draft, condition: value })} placeholder={isFr ? 'État, édition, gradée ou raw...' : 'Condition, edition, graded or raw...'} />
           </Field>
+          <Field label="Photo de référence · lien facultatif"><input type="url" pattern="https://.+" placeholder="https://…" maxLength={500} value={draft.photo||''} onChange={e=>setDraft({...draft,photo:e.target.value})}/></Field>
           <Field label={isFr ? 'Budget maximum (€)' : 'Maximum budget (€)'}>
             <TextInput type="number" min="100" step="1" value={draft.expectedPrice} onChange={(value) => setDraft({ ...draft, expectedPrice: value })} />
           </Field>
@@ -2513,6 +2520,7 @@ function SiteFooter({ site, setView, t }) {
         <AppLink href={getViewPath('seoVending')} type="button" onClick={() => setView('seoVending')}>Vending Series</AppLink>
         <AppLink href={getViewPath('seoDracaufeu')} type="button" onClick={() => setView('seoDracaufeu')}>Dracaufeu</AppLink>
         <AppLink href={getViewPath('seoPikachu')} type="button" onClick={() => setView('seoPikachu')}>Pikachu</AppLink>
+        {Object.entries(guides).map(([k,g])=><AppLink key={k} href={g[0]} onClick={()=>setView(k)}>{g[1]}</AppLink>)}
         <AppLink href={getViewPath('seoMew')} type="button" onClick={() => setView('seoMew')}>Mew</AppLink>
         <AppLink href={getViewPath('seoStarters')} type="button" onClick={() => setView('seoStarters')}>Starters</AppLink>
       </nav>
@@ -3016,7 +3024,8 @@ function JapanRequestsManager({ requests, onUpdate, onAddProposal, onDeletePropo
     event.preventDefault()
     const draft = getDraft(requestId)
     if (!draft.title || Number(draft.price) <= 0) return
-    const saved = await onAddProposal(requestId, draft)
+    const extra=['Port','Import','Service'].map(k=>[k,Number(draft[k]||0)])
+    const saved = await onAddProposal(requestId,{...draft,price:Math.round((Number(draft.price)+extra.reduce((n,x)=>n+x[1],0))*100)/100,description:[draft.description,'Carte '+formatMoney(draft.price),...extra.filter(x=>x[1]).map(([k,n])=>k+' '+formatMoney(n))].filter(Boolean).join(' · ')})
     if (saved) setDrafts((current) => ({ ...current, [requestId]: { title: '', description: '', price: '', imageUrls: [], thumbnailUrls: [] } }))
   }
 
@@ -3052,7 +3061,8 @@ function JapanRequestsManager({ requests, onUpdate, onAddProposal, onDeletePropo
             </div>
             <form className="proposal-form" onSubmit={(event) => submitProposal(event, request.id)}>
               <Field label="Titre de la proposition"><TextInput value={draft.title} onChange={(value) => setDraft(request.id, { title: value })} /></Field>
-              <Field label="Prix proposé"><TextInput type="number" min="0" step="0.01" value={draft.price} onChange={(value) => setDraft(request.id, { price: value })} /></Field>
+              {['Port','Import','Service'].map(k=><Field key={k} label={k+' estimé (€)'}><TextInput type="number" min="0" step="0.01" value={draft[k]||''} onChange={value=>setDraft(request.id,{[k]:value})}/></Field>)}
+              <Field label="Carte seule (€) · frais ajoutés au total"><TextInput type="number" min="0" step="0.01" value={draft.price} onChange={(value) => setDraft(request.id, { price: value })} /></Field>
               <Field label="Description"><textarea value={draft.description} onChange={(event) => setDraft(request.id, { description: event.target.value })} /></Field>
               <Field label="Photos de la proposition">
                 <ImageUploader value={draft.imageUrls} thumbnailValue={draft.thumbnailUrls} folder="proposals" name={draft.title || request.id} onChange={(value) => setDraft(request.id, { imageUrls: value })} onThumbnailChange={(value) => setDraft(request.id, { thumbnailUrls: value })} />
@@ -3093,7 +3103,7 @@ function JapanProposalPage({ token, setView, site }) {
       <section className="private-request-status"><span>Statut</span><strong>{request.status}</strong><p>Budget indiqué : {formatMoney(request.budget)}</p>{request.criteria && <p>{request.criteria}</p>}</section>
       <section className="private-proposal-grid">
         {(request.proposals || []).map((proposal) => <article key={proposal.id}>
-          {proposal.imageUrls?.[0] && <img src={proposal.imageUrls[0]} alt={proposal.title} loading="lazy" decoding="async" />}
+          {proposal.imageUrls?.map(url=><a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt={proposal.title} loading="lazy" decoding="async"/></a>)}
           <div><h2>{proposal.title}</h2><strong>{formatMoney(proposal.price)}</strong><p>{proposal.description}</p></div>
         </article>)}
       </section>
@@ -3389,11 +3399,19 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
     }
   }
 
-  function importCsv(event) {
+  async function importCsv(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    Papa.parse(file, {
+    let source=file
+    if(/\.xlsx$/i.test(file.name)){
+      try{const rows=await readWorkbook(file)
+        if(!rows.length)throw Error()
+        const width=rows[0].length
+        source=Papa.unparse(rows.map(row=>Array.from({length:width},(_,i)=>row[i]??'')))
+      }catch{setSaveMessage('Classeur illisible. Utilise la feuille 1 avec une colonne nom, ou exporte en CSV.');return}
+    }
+    Papa.parse(source, {
       header: true,
       skipEmptyLines: true,
       complete: ({ data, errors }) => {
@@ -3440,6 +3458,8 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
           setSaveMessage('Aucune ligne exploitable dans le CSV. La colonne nom est obligatoire.')
           return
         }
+        const ids=[...imported,...draftCards].map(c=>c.id)
+        if(new Set(ids).size!==ids.length){setSaveMessage('Identifiant en double. Vérifie la colonne id.');return}
         markEdited([...imported, ...draftCards])
         setSaveMessage(`${imported.length} fiche(s) importée(s). Ajoute les photos puis sauvegarde.`)
       },
@@ -3468,8 +3488,8 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
       <div className="catalog-admin-tools">
         <label className="file-button">
           <Upload size={16} />
-          Importer un CSV
-          <input type="file" accept=".csv,text/csv" onChange={importCsv} />
+          Importer Excel ou CSV
+          <input type="file" accept=".xlsx,.csv,text/csv" onChange={importCsv} />
         </label>
         <button type="button" onClick={downloadCatalogBackup}>
           <Download size={16} />
@@ -3533,6 +3553,7 @@ function ProductEditor({ cards, persistCards, removeCardById, reloadCards, t }) 
             onChange={(event) => setDraft({ ...draft, description: event.target.value })}
           />
         </Field>
+        <Assistant cards={draftCards} draft={draft} update={setDraft}/>
         <Field label="Image">
           <ImageUploader
             value={getCardImages(draft)}
@@ -4132,7 +4153,7 @@ function AdminView({
                 <StatCard icon={FileText} label={t.sellRequests} value={sellRequests.length} tone="gold" />
                 <StatCard icon={BarChart3} label={t.lowStock} value={lowStock} tone="ink" />
               </section>
-              <Workshop cards={cards} orders={orders} refresh={refreshAdminData}/>
+              <Desk cards={cards}/><Workshop cards={cards} orders={orders} refresh={refreshAdminData}/>
               <section className="admin-panel recent-reservations">
                 <div className="panel-title admin-panel-title"><h2>Réservations récentes</h2><span>Les cinq dernières demandes reçues.</span></div>
                 {orders.slice(0, 5).map((order) => <div key={order.id}><strong>{order.id} · {order.customer}</strong><span>{formatMoney(order.total)} · {normalizeStatus(order.status)}</span></div>)}
@@ -4462,6 +4483,7 @@ function App() {
         'seoDracaufeu',
         'seoPikachu',
         'seoMew',
+        ...Object.keys(guides),
         'seoStarters',
       ])
       setView(allowedViews.has(target.view) ? target.view : 'notFound')
@@ -4769,7 +4791,7 @@ function App() {
         flash(site.language === 'fr' ? 'Le budget minimum est de 100 €.' : 'The minimum budget is €100.')
         return
       }
-      const result = await createJapanRequest({...japanDraft,condition:[japanDraft.refCode,japanDraft.cert,japanDraft.until && 'Échéance '+japanDraft.until,japanDraft.condition].filter(Boolean).join(' · ')})
+      const result = await createJapanRequest({...japanDraft,condition:[japanDraft.photo&&'Photo de référence '+japanDraft.photo,japanDraft.refCode,japanDraft.cert,japanDraft.until && 'Échéance '+japanDraft.until,japanDraft.condition].filter(Boolean).join(' · ')})
       if (!result.saved || !result.token) {
         flash(result.error?.message || 'Impossible d’enregistrer la recherche.')
         return
@@ -4822,7 +4844,8 @@ function App() {
         customer: checkoutDraft.fullName,
         email: checkoutDraft.email,
         phone: checkoutDraft.phone,
-        message: checkoutDraft.message,
+        message: [checkoutDraft.delivery&&'Livraison souhaitée · '+checkoutDraft.delivery,checkoutDraft.message].filter(Boolean).join('\n'),
+        coupon:checkoutDraft.coupon,
         lines: cartItems,
         total: subtotal,
         items: lines.reduce((sum, item) => sum + item.qty, 0),
@@ -4901,6 +4924,7 @@ function App() {
         setLanguage={setLanguage}
         toggleColorMode={toggleColorMode}
       />
+      {view!=='admin'&&<Club cards={cards} cart={cart}/>}
       {view!=='admin'&&<Cabinet cards={cards} openCardPage={openCardPage} navigate={navigate} view={view} count={cartCount} selected={selected} ready={catalogState==='ready'}/>}
       {catalogState !== 'ready' && view !== 'admin' && <div className="service-notice" role="status">{catalogState === 'loading' ? (site.language === 'fr' ? 'Chargement du catalogue…' : 'Loading the catalog…') : <>{site.language === 'fr' ? 'Les réservations sont momentanément indisponibles. Contacte-nous : ' : 'Reservations are temporarily unavailable. Contact us: '}<a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a> <button type="button" onClick={() => window.location.reload()}>{site.language === 'fr' ? 'Réessayer' : 'Retry'}</button></>}</div>}
       {sending && <div className="service-notice" role="status">{site.language === 'fr' ? 'Envoi en cours…' : 'Sending…'}</div>}
@@ -5104,6 +5128,7 @@ function App() {
       {view === 'seoPikachu' && (
         <CollectionPage title="Cartes Pokémon Pikachu japonaises" intro="Les cartes Pikachu actuellement présentes au catalogue, avec photos réelles et état indiqué." cards={seoPikachuCards} openCardPage={openCardPage} addToCart={addToCart} copyCardLink={copyCardLink} site={site} t={t} />
       )}
+      {guides[view]&&<>{view==='archive'&&<Archive cards={cards}/>}<CollectionPage title={guides[view][1]} intro="Photographies des exemplaires et passeports de collection." cards={collectionCards(view,cards)} openCardPage={openCardPage} addToCart={addToCart} copyCardLink={copyCardLink} site={site} t={t}/></>}
       {view === 'seoMew' && (
         <CollectionPage title="Cartes Pokémon Mew japonaises" intro="Les cartes Mew actuellement présentes au catalogue HoloKira." cards={seoMewCards} openCardPage={openCardPage} addToCart={addToCart} copyCardLink={copyCardLink} site={site} t={t} />
       )}

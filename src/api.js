@@ -166,7 +166,6 @@ export async function getAdminSession() {
 
   const { data: isAdmin, error } = await supabase.rpc('is_current_user_admin')
   if (error || isAdmin !== true) {
-    await supabase.auth.signOut()
     return null
   }
 
@@ -366,6 +365,7 @@ export async function submitReservation({ reservation }) {
     customer_email: reservation.email,
     customer_phone: reservation.phone || null,
     customer_message: reservation.message,
+    coupon: reservation.coupon || null,
     total: Number(reservation.total) || 0,
     items_count: Number(reservation.items) || reservation.lines.length,
     status: reservation.status || 'Nouvelle',
